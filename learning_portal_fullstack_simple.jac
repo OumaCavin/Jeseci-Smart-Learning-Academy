@@ -167,6 +167,16 @@ walker fullstack_user_progress {
 # FRONTEND: JAC CLIENT COMPONENTS (SIMPLIFIED)
 # =============================================================================
 
+# Set Vite configuration
+can vite_config with root entry {
+    report {
+        "vite_package_json": "/workspace/package.json",
+        "vite_config": "/workspace/vite.config.js",
+        "build_dir": "/workspace/dist",
+        "entry_point": "/workspace/index.html"
+    };
+}
+
 cl import from react { useState } cl {
     def app() -> any {
         return <div><h1>Jeseci Smart Learning Academy</h1><p>Full Stack JAC Application</p></div>;
