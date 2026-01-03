@@ -57,7 +57,7 @@ def generate_id(prefix: str = "") -> str:
 # ==============================================================================
 
 def get_user_reputation(user_id: int) -> Optional[Dict[str, Any]]:
-    """Get user's reputation profile"""
+    """Get reputation profile for a user"""
     conn = get_db_connection()
     try:
         cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
@@ -75,7 +75,7 @@ def create_or_update_reputation(user_id: int, event_type: str, points_change: in
                                  content_id: Optional[str] = None,
                                  content_type: Optional[str] = None,
                                  reason: Optional[str] = None) -> Dict[str, Any]:
-    """Create a reputation event and update user's reputation"""
+    """Create a reputation event and update user reputation"""
     conn = get_db_connection()
     try:
         cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
@@ -94,7 +94,7 @@ def create_or_update_reputation(user_id: int, event_type: str, points_change: in
             INSERT INTO {DB_SCHEMA}.user_reputation (user_id, reputation_points, level)
             VALUES (%s, %s, 1)
             ON CONFLICT (user_id) DO UPDATE SET
-                reputation_points = {DB_SCHEMA}.user_reputation.reputation_points + EXCLUDED.reputation_points,
+                reputation_points = {{DB_SCHEMA}}.user_reputation.reputation_points + EXCLUDED.reputation_points,
                 updated_at = CURRENT_TIMESTAMP
             RETURNING *
         """, (user_id, points_change))
@@ -1152,7 +1152,7 @@ def get_submission_reviews(submission_id: str) -> List[Dict[str, Any]]:
 
 
 def get_my_submissions(user_id: int, status: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Get user's peer review submissions"""
+    """Get peer review submissions for user"""
     conn = get_db_connection()
     try:
         cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
@@ -1178,7 +1178,7 @@ def get_my_submissions(user_id: int, status: Optional[str] = None) -> List[Dict[
 
 
 def get_my_review_assignments(user_id: int, status: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Get user's review assignments"""
+    """Get review assignments for user"""
     conn = get_db_connection()
     try:
         cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
@@ -1186,9 +1186,9 @@ def get_my_review_assignments(user_id: int, status: Optional[str] = None) -> Lis
         query = f"""
             SELECT a.*, s.title as submission_title, s.description as submission_description,
                    u.username as author_username
-            FROM {DB_SCHEMA}.peer_review_assignments a
-            JOIN {DB_SCHEMA}.peer_review_submissions s ON a.submission_id = s.submission_id
-            JOIN {DB_SCHEMA}.users u ON s.user_id = u.id
+            FROM {{DB_SCHEMA}}.peer_review_assignments a
+            JOIN {{DB_SCHEMA}}.peer_review_submissions s ON a.submission_id = s.submission_id
+            JOIN {{DB_SCHEMA}}.users u ON s.user_id = u.id
             WHERE a.reviewer_id = %s
         """
         params = [user_id]
@@ -1201,5 +1201,49 @@ def get_my_review_assignments(user_id: int, status: Optional[str] = None) -> Lis
         
         cursor.execute(query, params)
         return [dict(row) for row in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def get_all_reviewers_for_submission(submission_id: str) -> List[Dict[str, Any]]:
+    """Get all reviewers assigned to a submission"""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+        cursor.execute(f"""
+            SELECT a.*, u.username, u.email, up.avatar_url
+            FROM {DB_SCHEMA}.peer_review_assignments a
+            JOIN {DB_SCHEMA}.users u ON a.reviewer_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE a.submission_id = %s
+            ORDER BY a.assigned_at ASC
+        """, (submission_id,))
+        return [dict(row) for row in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def check_user_has_submission(user_id: int, submission_id: str) -> bool:
+    """Check if a user owns a submission"""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(f"""
+            SELECT 1 FROM {DB_SCHEMA}.peer_review_submissions
+            WHERE user_id = %s AND submission_id = %s
+        """, (user_id, submission_id))
+        return cursor.fetchone() is not None
+    finally:
+        conn.close()
+
+
+def check_user_is_reviewer(user_id: int, submission_id: str) -> bool:
+    """Check if a user is assigned as reviewer for a submission"""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        sql = "SELECT 1 FROM {}_peer_review_assignments WHERE reviewer_id = %s AND submission_id = %s".format(DB_SCHEMA)
+        cursor.execute(sql, (user_id, submission_id))
+        return cursor.fetchone() is not None
     finally:
         conn.close()
