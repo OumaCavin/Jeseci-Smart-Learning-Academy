@@ -2474,12 +2474,22 @@ def initialize_database():
             port=postgres_port,
             database=postgres_db,
             user=postgres_user,
-            password=postgres_password
+            password=postgres_password,
+            connect_timeout=int(os.getenv("POSTGRES_CONNECT_TIMEOUT", 10))
         )
         conn.autocommit = False
         cursor = conn.cursor()
         
         logger.info(f"Connected to PostgreSQL: {postgres_host}:{postgres_port}/{postgres_db}")
+        
+        # Ensure the application schema exists before any table is created.
+        # A freshly provisioned database has no schemas, so the table creation
+        # statements below would fail with "schema does not exist" and leave
+        # the deployment without a usable database.
+        cursor.execute(f"CREATE SCHEMA IF NOT EXISTS {DB_SCHEMA}")
+        cursor.execute(f"GRANT USAGE ON SCHEMA {DB_SCHEMA} TO {postgres_user}")
+        conn.commit()
+        logger.info(f"Schema '{DB_SCHEMA}' is present")
         
         # Create all tables
         create_users_tables(cursor)

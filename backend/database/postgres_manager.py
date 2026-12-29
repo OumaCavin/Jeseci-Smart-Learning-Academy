@@ -42,7 +42,8 @@ class PostgresManager:
                 port=int(os.getenv("POSTGRES_PORT", 5432)),
                 database=os.getenv("POSTGRES_DB", "jeseci_learning_academy"),
                 user=os.getenv("POSTGRES_USER", "jeseci_academy_user"),
-                password=os.getenv("POSTGRES_PASSWORD", "REDACTED_BY_CAVIN")
+                password=os.getenv("POSTGRES_PASSWORD", "REDACTED_BY_CAVIN"),
+                connect_timeout=int(os.getenv("POSTGRES_CONNECT_TIMEOUT", 10))
             )
             logger.info(f"PostgreSQL connection pool initialized")
         except Exception as e:

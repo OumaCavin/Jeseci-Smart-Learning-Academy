@@ -62,7 +62,14 @@ class UserAuthManager:
         return cls._instance
     
     def _initialize_pool(self):
-        """Initialize the PostgreSQL connection pool"""
+        """
+        Initialize the PostgreSQL connection pool.
+
+        The connection timeout is deliberately short. This method runs while the
+        module is being imported, and an unreachable database would otherwise
+        block the import for the operating system TCP timeout, which prevents
+        the API server from ever binding its port.
+        """
         config = self._get_db_config()
         try:
             UserAuthManager._pool = pool.ThreadedConnectionPool(
@@ -72,7 +79,8 @@ class UserAuthManager:
                 port=config['port'],
                 database=config['database'],
                 user=config['user'],
-                password=config['password']
+                password=config['password'],
+                connect_timeout=config['connect_timeout']
             )
             logger.info(f"User auth PostgreSQL pool initialized: {config['host']}:{config['port']}/{config['database']}")
             
@@ -92,7 +100,8 @@ class UserAuthManager:
             'port': int(os.getenv("POSTGRES_PORT", 5432)),
             'database': os.getenv("POSTGRES_DB", "jeseci_learning_academy"),
             'user': os.getenv("POSTGRES_USER", "jeseci_academy_user"),
-            'password': os.getenv("POSTGRES_PASSWORD", "REDACTED_BY_CAVIN")
+            'password': os.getenv("POSTGRES_PASSWORD", "REDACTED_BY_CAVIN"),
+            'connect_timeout': int(os.getenv("POSTGRES_CONNECT_TIMEOUT", 10))
         }
     
     def _get_connection(self):
@@ -238,6 +247,8 @@ class UserAuthManager:
             
             # Send verification email if not skipped
             requires_verification = False
+            email_delivery_failed = False
+            email_delivery_error = None
             if not skip_verification:
                 email_result = asyncio.run(send_verification_email(
                     email=email,
@@ -245,12 +256,43 @@ class UserAuthManager:
                     verification_token=verification_token
                 ))
                 requires_verification = True
-                logger.info(f"Verification email sent to {email}: {email_result.get('method', 'unknown')}")
-            
+
+                if email_result.get("success"):
+                    logger.info(
+                        f"Verification email sent to {email} via "
+                        f"{email_result.get('method', 'unknown')}"
+                    )
+                else:
+                    email_delivery_failed = True
+                    email_delivery_error = email_result.get("error", "unknown error")
+                    logger.error(
+                        f"Verification email could not be delivered to {email}: "
+                        f"{email_delivery_error}"
+                    )
+
             role_msg = f" with {admin_role} privileges" if is_admin else ""
-            action_msg = "verification required" if requires_verification else "created and ready to use"
+            if email_delivery_failed:
+                action_msg = "verification required, but the verification email was not delivered"
+            elif requires_verification:
+                action_msg = "verification required"
+            else:
+                action_msg = "created and ready to use"
             logger.info(f"User registered successfully: {user_id}{role_msg} - {action_msg}")
-            
+
+            if email_delivery_failed:
+                message = (
+                    f"User created successfully{role_msg}, but the verification email "
+                    "could not be delivered. Request a new verification email or "
+                    "contact an administrator to activate the account."
+                )
+            elif requires_verification:
+                message = (
+                    f"User created successfully{role_msg}. "
+                    "Please check your email to verify your account."
+                )
+            else:
+                message = f"User created successfully{role_msg}. Account is ready to use."
+
             return {
                 "success": True, 
                 "user_id": user_id, 
@@ -260,7 +302,9 @@ class UserAuthManager:
                 "admin_role": admin_role,
                 "requires_verification": requires_verification,
                 "is_email_verified": is_email_verified,
-                "message": f"User created successfully{role_msg}. {'Please check your email to verify your account.' if requires_verification else 'Account is ready to use.'}"
+                "email_delivery_failed": email_delivery_failed,
+                "email_delivery_error": email_delivery_error,
+                "message": message
             }
             
         except Exception as e:
