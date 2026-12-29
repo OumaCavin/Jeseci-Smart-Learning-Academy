@@ -66,26 +66,38 @@ curl -X POST https://jeseci-academy-api.onrender.com/walker/health_check \
 
 ## Screenshots
 
-Every image below was captured from a running instance of the platform. The
-application was served from a production build, the backend answered with a
-live PostgreSQL database, and the run recorded no console errors and no failed
-network requests.
+Every image below was captured from a running instance of the platform by an
+automated browser session. The application was served from a production build,
+the backend answered from a live PostgreSQL database, and the session recorded
+**no console errors and no failed network requests**.
 
-| Landing page | Registration |
+The sequence follows a real account through the whole product: the landing
+page, the registration form, the verification notice, the verification result,
+the sign-in form, and then the authenticated views.
+
+| Landing page | Registration form |
 |---|---|
-| ![Landing page](docs/screenshots/01-landing-page.png) | ![Registration form](docs/screenshots/02-register-form.png) |
+| ![Landing page](docs/screenshots/01-landing.png) | ![Registration form](docs/screenshots/02-register-form.png) |
+
+| Verification notice | Email verified |
+|---|---|
+| ![Verification sent](docs/screenshots/03-verification-sent.png) | ![Email verified](docs/screenshots/04-email-verified.png) |
 
 | Sign in | Student dashboard |
 |---|---|
-| ![Login form](docs/screenshots/03-login-form.png) | ![Student dashboard](docs/screenshots/05-student-dashboard.png) |
+| ![Login form](docs/screenshots/05-login-form.png) | ![Student dashboard](docs/screenshots/06-student-dashboard.png) |
 
-| Learning paths | Concept topics |
+| Courses | Learning paths |
 |---|---|
-| ![Learning paths](docs/screenshots/06-learning-paths.png) | ![Concept topics](docs/screenshots/07-concepts-topics.png) |
+| ![Courses](docs/screenshots/07-courses.png) | ![Learning paths](docs/screenshots/08-learning-paths.png) |
 
-| AI code assistant | Achievements |
+| Progress | Achievements |
 |---|---|
-| ![AI code assistant](docs/screenshots/08-ai-code-assistant.png) | ![Achievements](docs/screenshots/09-achievements.png) |
+| ![Progress](docs/screenshots/09-progress.png) | ![Achievements](docs/screenshots/10-achievements.png) |
+
+| Concept topics | AI code assistant |
+|---|---|
+| ![Concept topics](docs/screenshots/11-concepts-topics.png) | ![AI code assistant](docs/screenshots/12-ai-code-assistant.png) |
 
 ---
 
