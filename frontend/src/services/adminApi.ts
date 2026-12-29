@@ -3,6 +3,8 @@
  * Handles all admin HTTP requests to the Jaclang REST API
  */
 
+import { API_BASE_URL } from '@/lib/apiConfig';
+
 // Admin types
 export interface AdminUser {
   user_id: string;
@@ -951,18 +953,8 @@ class AdminApiService {
   }
 }
 
-// Create instance with dynamic API URL for production
-const ADMIN_API_BASE_URL = (() => {
-  const hostname = window.location.hostname;
-  const protocol = window.location.protocol;
-  
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return 'http://localhost:8000';
-  }
-  
-  // For production, use same origin (assumes reverse proxy)
-  return `${protocol}//${hostname}`;
-})();
+// Create instance with the shared, deployment-aware API URL
+const ADMIN_API_BASE_URL = API_BASE_URL;
 
 const adminApiService = new AdminApiService(ADMIN_API_BASE_URL);
 export default adminApiService;

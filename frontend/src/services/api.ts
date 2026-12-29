@@ -3,21 +3,7 @@
  * Handles all HTTP requests to the Jaclang REST API
  */
 
-// Dynamic API endpoint configuration
-function getApiBaseUrl(): string {
-  const hostname = window.location.hostname;
-  
-  // Use localhost for local development
-  if (hostname === 'localhost' || hostname === '127.0.0.1') {
-    return 'http://localhost:8000';
-  }
-  
-  // For production, use the placeholder URL
-  // TODO: Replace with actual production backend URL
-  return 'https://your-production-backend-url.com';
-}
-
-const API_BASE_URL = getApiBaseUrl();
+import { API_BASE_URL } from '@/lib/apiConfig';
 
 export interface User {
   user_id: string;

@@ -20,6 +20,8 @@
 **/.eggs/
 **/lib/
 **/lib64/
+# The frontend keeps shared helpers in src/lib, which is source code.
+!frontend/src/lib/
 **/parts/
 **/sdist/
 **/var/
