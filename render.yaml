@@ -1,0 +1,139 @@
+# =============================================================================
+# Jeseci Smart Learning Academy - Render Blueprint
+# =============================================================================
+# Author: Cavin Otieno
+# License: MIT
+#
+# This blueprint declares the complete production topology of the platform:
+#
+#   - a static site that serves the React / Vite single page application
+#   - a web service that serves the FastAPI edge and the Jaclang walker engine
+#   - a managed PostgreSQL instance
+#
+# Both services use autoDeployTrigger: checksPass, so Render waits for the
+# GitHub Actions checks on the target branch to pass before it deploys. A
+# failing build therefore never reaches production.
+#
+# Reference: https://render.com/docs/blueprint-spec
+# =============================================================================
+
+databases:
+  - name: jeseci-academy-db
+    databaseName: jeseci_academy
+    user: jeseci_academy_user
+    plan: free
+
+services:
+  # ---------------------------------------------------------------------------
+  # Frontend - React / Vite single page application
+  # ---------------------------------------------------------------------------
+  - type: web
+    name: jeseci-academy-web
+    runtime: static
+    rootDir: frontend
+    branch: main
+    autoDeployTrigger: checksPass
+    buildCommand: corepack enable && pnpm install --frozen-lockfile && pnpm exec tsc --noEmit && pnpm exec vite build
+    staticPublishPath: ./dist
+    # A client-side routed application needs the catch-all rewrite. Without it
+    # a deep link such as /dashboard returns a 404 from the CDN instead of the
+    # application shell.
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      # Vite replaces VITE_ prefixed values at build time, so this value is
+      # baked into the bundle. Changing the API URL requires a new build.
+      - key: VITE_API_BASE_URL
+        value: https://jeseci-academy-api.onrender.com
+      - key: VITE_CONTACT_FALLBACK_MODE
+        value: "false"
+      - key: VITE_DEBUG_MODE
+        value: "false"
+
+  # ---------------------------------------------------------------------------
+  # Backend - FastAPI edge and Jaclang walker engine
+  # ---------------------------------------------------------------------------
+  - type: web
+    name: jeseci-academy-api
+    runtime: python
+    rootDir: backend
+    branch: main
+    plan: free
+    autoDeployTrigger: checksPass
+    buildCommand: pip install -r requirements.txt
+    startCommand: bash scripts/start_api.sh
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 60
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.5"
+      - key: PORT
+        value: "8000"
+      # The walker engine listens on the loopback interface only. The FastAPI
+      # edge is the single public origin and proxies /walker/* requests to it.
+      - key: JAC_API_PORT
+        value: "8001"
+      - key: JAC_API_BASE_URL
+        value: http://127.0.0.1:8001
+
+      # PostgreSQL, wired directly to the managed database above.
+      - key: POSTGRES_HOST
+        fromDatabase:
+          name: jeseci-academy-db
+          property: host
+      - key: POSTGRES_PORT
+        fromDatabase:
+          name: jeseci-academy-db
+          property: port
+      - key: POSTGRES_DB
+        fromDatabase:
+          name: jeseci-academy-db
+          property: database
+      - key: POSTGRES_USER
+        fromDatabase:
+          name: jeseci-academy-db
+          property: user
+      - key: POSTGRES_PASSWORD
+        fromDatabase:
+          name: jeseci-academy-db
+          property: password
+      - key: DB_SCHEMA
+        value: jeseci_academy
+      - key: POSTGRES_CONNECT_TIMEOUT
+        value: "10"
+
+      # The browser only ever calls one origin, so the allowed origins are
+      # listed explicitly. A wildcard origin is rejected on credentialed
+      # requests.
+      - key: CORS_ORIGINS
+        value: https://jeseci-academy-web.onrender.com
+      # Verification links have to point at the deployed frontend.
+      - key: FRONTEND_URL
+        value: https://jeseci-academy-web.onrender.com
+
+      # Transactional email over HTTPS. The deployment platforms used by this
+      # project block outbound SMTP on their free tiers.
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        sync: false
+
+      # Graph database, hosted externally as Neo4j AuraDB.
+      - key: NEO4J_URI
+        sync: false
+      - key: NEO4J_USER
+        sync: false
+      - key: NEO4J_PASSWORD
+        sync: false
+
+      # Optional AI features.
+      - key: OPENAI_API_KEY
+        sync: false
+
+      # Signing secret for session tokens.
+      - key: SECRET_KEY
+        generateValue: true
