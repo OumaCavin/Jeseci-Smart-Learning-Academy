@@ -26,6 +26,7 @@ import activity_store as activity_module;
 import collaboration_store as collaboration_module;
 import advanced_collaboration_store as advanced_collab_module;
 import request_context as request_context_module;
+import walker_auth;
 import user_dashboard_store as user_dashboard_module;
 
 # ==============================================================================
@@ -2677,7 +2678,7 @@ walker testimonial_create {
         }
 
         result = testimonial_module.sync_create_testimonial(
-            user_id=null,
+            user_id=None,
             content=self.content,
             rating=self.rating,
             student_name=self.name,
@@ -4801,15 +4802,15 @@ walker record_content_view {
         result = content_views_module.record_content_view(
             content_id=self.content_id,
             content_type=self.content_type,
-            user_id=self.user_id if self.user_id else null,
-            session_id=self.session_id if self.session_id else null,
+            user_id=self.user_id if self.user_id else None,
+            session_id=self.session_id if self.session_id else None,
             view_duration=self.view_duration,
-            ip_address=self.ip_address if self.ip_address else null,
-            user_agent=self.user_agent if self.user_agent else null,
-            referrer_url=self.referrer_url if self.referrer_url else null,
+            ip_address=self.ip_address if self.ip_address else None,
+            user_agent=self.user_agent if self.user_agent else None,
+            referrer_url=self.referrer_url if self.referrer_url else None,
             device_type=self.device_type,
-            browser=self.browser if self.browser else null,
-            country_code=self.country_code if self.country_code else null
+            browser=self.browser if self.browser else None,
+            country_code=self.country_code if self.country_code else None
         );
 
         if result['success'] {
@@ -5034,7 +5035,7 @@ walker connections_list {
         }
 
         connections = collab_module.collaboration_store.get_user_connections(
-            user_id=user_id, status=self.status if self.status else null
+            user_id=user_id, status=self.status if self.status else None
         );
 
         report {"success": True, "connections": connections, "total": len(connections)} ;
@@ -5222,7 +5223,7 @@ walker forum_post_create {
             thread_id=self.thread_id,
             user_id=user_id,
             content=self.content,
-            parent_post_id=self.parent_post_id if self.parent_post_id else null
+            parent_post_id=self.parent_post_id if self.parent_post_id else None
         );
 
         report result ;
@@ -5280,7 +5281,7 @@ walker content_comment_add {
             content=self.content,
             parent_comment_id=self.parent_comment_id
             if self.parent_comment_id
-            else null
+            else None
         );
 
         report result ;
@@ -5463,7 +5464,7 @@ walker study_groups_list {
 
         groups = adv_collab_module.get_study_groups(
             is_public=True,
-            topic=self.topic if self.topic else null,
+            topic=self.topic if self.topic else None,
             limit=self.limit,
             offset=self.offset
         );
@@ -5570,7 +5571,7 @@ walker study_group_goal_create {
         }
 
         import datetime;
-        completion_date = null;
+        completion_date = None;
         if self.target_completion_date {
             completion_date = datetime.datetime.fromisoformat(
                 self.target_completion_date
@@ -5605,7 +5606,7 @@ walker study_group_messages {
         messages = adv_collab_module.get_group_messages(
             group_id=self.group_id,
             limit=self.limit,
-            before_id=self.before_id if self.before_id else null
+            before_id=self.before_id if self.before_id else None
         );
 
         report {"success": True, "messages": messages, "total": len(messages)} ;
@@ -5638,7 +5639,7 @@ walker study_group_message_send {
             user_id=user_id,
             content=self.content,
             message_type=self.message_type,
-            file_url=self.file_url if self.file_url else null
+            file_url=self.file_url if self.file_url else None
         );
 
         report result ;
@@ -5826,7 +5827,7 @@ walker mentors_search {
         mentors = adv_collab_module.search_mentors(
             expertise_areas=self.expertise_areas
             if self.expertise_areas and len(self.expertise_areas) > 0
-            else null,
+            else None,
             is_available=True,
             limit=self.limit
         );
@@ -5973,8 +5974,8 @@ walker mentorship_session_complete {
             session_id=self.session_id,
             mentor_feedback=self.mentor_feedback,
             mentee_feedback=self.mentee_feedback,
-            mentor_rating=self.mentor_rating if self.mentor_rating else null,
-            mentee_rating=self.mentee_rating if self.mentee_rating else null,
+            mentor_rating=self.mentor_rating if self.mentor_rating else None,
+            mentee_rating=self.mentee_rating if self.mentee_rating else None,
             outcome=self.outcome
         );
 
@@ -6011,7 +6012,7 @@ walker my_mentor_requests {
 
         result = adv_collab_module.get_my_mentor_requests(
             user_id=user_id,
-            status=self.status if self.status else null,
+            status=self.status if self.status else None,
             limit=self.limit,
             offset=self.offset
         );
@@ -6036,7 +6037,7 @@ walker mentor_requests_received {
 
         result = adv_collab_module.get_received_mentor_requests(
             mentor_id=user_id,
-            status=self.status if self.status else null,
+            status=self.status if self.status else None,
             limit=self.limit,
             offset=self.offset
         );
@@ -6117,7 +6118,7 @@ walker moderation_queue {
 
         queue = adv_collab_module.get_moderation_queue(
             status=self.status,
-            priority=self.priority if self.priority else null,
+            priority=self.priority if self.priority else None,
             limit=self.limit,
             offset=self.offset
         );
@@ -6248,10 +6249,10 @@ walker peer_review_submit {
             content_type=self.content_type,
             related_content_id=self.related_content_id
             if self.related_content_id
-            else null,
+            else None,
             related_content_type=self.related_content_type
             if self.related_content_type
-            else null,
+            else None,
             max_reviewers=self.max_reviewers
         );
 
@@ -6274,7 +6275,7 @@ walker peer_review_assign {
         }
 
         import datetime;
-        deadline_date = null;
+        deadline_date = None;
         if self.deadline {
             deadline_date = datetime.datetime.fromisoformat(self.deadline).date();
         }
@@ -6349,7 +6350,7 @@ walker peer_review_submissions {
         }
 
         submissions = adv_collab_module.get_my_submissions(
-            user_id=user_id, status=self.status if self.status else null
+            user_id=user_id, status=self.status if self.status else None
         );
 
         report {"success": True, "submissions": submissions, "total": len(submissions)} ;
@@ -6371,7 +6372,7 @@ walker peer_review_my_assignments {
         }
 
         assignments = adv_collab_module.get_my_review_assignments(
-            user_id=user_id, status=self.status if self.status else null
+            user_id=user_id, status=self.status if self.status else None
         );
 
         report {"success": True, "assignments": assignments, "total": len(assignments)} ;
@@ -6502,12 +6503,12 @@ walker code_execute {
             code_store_module.record_execution(
                 user_id=user_id,
                 code_content=self.code,
-                status=result['status'],
-                output=result.get('stdout', ''),
-                error_message=result.get('stderr'),
-                execution_time_ms=result.get('execution_time_ms', 0),
+                status=result.status,
+                output=result.stdout,
+                error_message=result.stderr,
+                execution_time_ms=result.execution_time_ms,
                 entry_point=self.entry_point,
-                snippet_id=self.snippet_id if self.snippet_id else null
+                snippet_id=self.snippet_id if self.snippet_id else None
             );
             # Update snippet execution count
             if self.snippet_id {
@@ -6531,9 +6532,9 @@ walker compile_code {
         }
 
         result = code_exec_module.compile_to_ir(code=self.code);
-        success = result[0];
-        ir_output = result[1];
-        error = result[2];
+        success = result.get("success", False);
+        ir_output = result.get("ir_output");
+        error = result.get("error");
 
         report {"success": success, "ir_output": ir_output, "error": error} ;
     }
@@ -6821,9 +6822,9 @@ walker save_snippet {
                 user_id=user_id,
                 title=self.title,
                 code_content=self.code,
-                description=self.description if self.description else null,
+                description=self.description if self.description else None,
                 is_public=self.is_public,
-                folder_id=self.folder_id if self.folder_id else null
+                folder_id=self.folder_id if self.folder_id else None
             );
             if updated {
                 snippet = code_store_module.get_snippet(
@@ -6847,9 +6848,9 @@ walker save_snippet {
                 title=self.title,
                 code_content=self.code,
                 language="jac",
-                description=self.description if self.description else null,
+                description=self.description if self.description else None,
                 is_public=self.is_public,
-                folder_id=self.folder_id if self.folder_id else null
+                folder_id=self.folder_id if self.folder_id else None
             );
             snippet = code_store_module.get_snippet(
                 snippet_id=new_snippet_id, user_id=user_id
@@ -6879,7 +6880,7 @@ walker get_snippets {
 
         snippets = code_store_module.get_user_snippets(
             user_id=user_id,
-            folder_id=self.folder_id if self.folder_id else null,
+            folder_id=self.folder_id if self.folder_id else None,
             limit=self.limit,
             offset=self.offset
         );
@@ -7018,10 +7019,10 @@ walker create_folder {
         folder_id = code_store_module.create_folder(
                 user_id=user_id,
                 name=self.name,
-                description=self.description if self.description else null,
+                description=self.description if self.description else None,
                 parent_folder_id=self.parent_folder_id
                 if self.parent_folder_id
-                else null,
+                else None,
                 color=self.color
             );
 
@@ -7047,7 +7048,7 @@ walker get_folders {
 
         folders = code_store_module.get_user_folders(
             user_id=user_id,
-            parent_folder_id=self.parent_folder_id if self.parent_folder_id else null
+            parent_folder_id=self.parent_folder_id if self.parent_folder_id else None
         );
 
         report {"success": True, "folders": folders, "total": len(folders)} ;
@@ -7318,8 +7319,8 @@ walker snippet_version {
                     else 1,
                     code_content=self.code,
                     title=self.title,
-                    description=self.description if self.description else null,
-                    change_summary=self.change_summary if self.change_summary else null,
+                    description=self.description if self.description else None,
+                    change_summary=self.change_summary if self.change_summary else None,
                     created_by=user_id,
                     created_at=datetime.datetime.now()
                 );
@@ -7430,7 +7431,7 @@ walker test_case {
                 test_case = code_store_module.create_test_case(
                     snippet_id=self.snippet_id,
                     name=self.name,
-                    input_data=self.input_data if self.input_data else null,
+                    input_data=self.input_data if self.input_data else None,
                     expected_output=self.expected_output,
                     is_hidden=self.is_hidden,
                     order_index=self.order_index if self.order_index > 0 else 1,
@@ -7457,14 +7458,14 @@ walker test_case {
             }
             updated = code_store_module.update_test_case(
                     test_case_id=self.test_case_id,
-                    name=self.name if self.name else null,
-                    input_data=self.input_data if self.input_data else null,
+                    name=self.name if self.name else None,
+                    input_data=self.input_data if self.input_data else None,
                     expected_output=self.expected_output
                     if self.expected_output
-                    else null,
-                    is_hidden=self.is_hidden if self.order_index > -1 else null,
-                    order_index=self.order_index if self.order_index > 0 else null,
-                    timeout_ms=self.timeout_ms if self.timeout_ms > 0 else null
+                    else None,
+                    is_hidden=self.is_hidden if self.order_index > -1 else None,
+                    order_index=self.order_index if self.order_index > 0 else None,
+                    timeout_ms=self.timeout_ms if self.timeout_ms > 0 else None
                 );
 
                 if updated {
@@ -8232,11 +8233,11 @@ walker update_preferences {
         import activity_store as activity_module;
         activity_result = activity_module.update_learning_preferences(
             user_id=user_id,
-            learning_style=self.learning_style if self.learning_style else null,
-            skill_level=self.skill_level if self.skill_level else null,
+            learning_style=self.learning_style if self.learning_style else None,
+            skill_level=self.skill_level if self.skill_level else None,
             daily_goal_minutes=self.daily_goal_minutes,
-            preferred_difficulty=self.preferred_difficulty if self.preferred_difficulty else null,
-            preferred_content_type=self.preferred_content_type if self.preferred_content_type else null,
+            preferred_difficulty=self.preferred_difficulty if self.preferred_difficulty else None,
+            preferred_content_type=self.preferred_content_type if self.preferred_content_type else None,
             dark_mode=self.dark_mode,
             auto_play_videos=self.auto_play_videos
         );
@@ -8307,6 +8308,7 @@ walker recent_activity {
 # ==============================================================================
 walker dashboard_metrics {
     can dashboard_metrics with entry {
+        import datetime;
         import activity_store as activity_module;
         import user_dashboard_store as user_dashboard_module;
 
@@ -8957,7 +8959,6 @@ walker admin_dashboard_stats {
     has days: int = 30;
 
     can admin_dashboard_stats with entry {
-        import datetime;
         import admin_dashboard_stats as stats_module;
 
         # Verify admin access
@@ -9294,6 +9295,7 @@ walker analytics_executions {
     has courseId: str = "";
 
     can analytics_executions with entry {
+        import datetime;
         import admin_analytics_store as analytics_module;
 
         # Get execution metrics from analytics store
@@ -9344,6 +9346,7 @@ walker analytics_learning {
     has userId: str = "";
 
     can analytics_learning with entry {
+        import datetime;
         import admin_analytics_store as analytics_module;
 
         # Get learning metrics from analytics store
@@ -9377,6 +9380,7 @@ walker analytics_engagement {
     has cohortId: str = "";
 
     can analytics_engagement with entry {
+        import datetime;
         import admin_analytics_store as analytics_module;
 
         # Get engagement metrics from analytics store
@@ -9527,6 +9531,7 @@ walker analytics_student_performance {
     has endDate: str = "";
 
     can analytics_student_performance with entry {
+        import datetime;
         import admin_analytics_store as analytics_module;
 
         # Get student performance data
