@@ -102,16 +102,18 @@ class SearchQuery:
 # =============================================================================
 
 # Supported languages
+# Native display names are stored as Unicode escapes so that every source file in this
+# repository stays pure ASCII while the API still returns each language in its own script.
 SUPPORTED_LANGUAGES = {
     "en": {"name": "English", "native_name": "English", "rtl": False, "default": True},
-    "es": {"name": "Spanish", "native_name": "Español", "rtl": False, "default": False},
-    "fr": {"name": "French", "native_name": "Français", "rtl": False, "default": False},
+    "es": {"name": "Spanish", "native_name": "Espa\u00f1ol", "rtl": False, "default": False},
+    "fr": {"name": "French", "native_name": "Fran\u00e7ais", "rtl": False, "default": False},
     "de": {"name": "German", "native_name": "Deutsch", "rtl": False, "default": False},
-    "zh": {"name": "Chinese", "native_name": "中文", "rtl": False, "default": False},
-    "ja": {"name": "Japanese", "native_name": "日本語", "rtl": False, "default": False},
-    "ar": {"name": "Arabic", "native_name": "العربية", "rtl": True, "default": False},
-    "pt": {"name": "Portuguese", "native_name": "Português", "rtl": False, "default": False},
-    "ko": {"name": "Korean", "native_name": "한국어", "rtl": False, "default": False}
+    "zh": {"name": "Chinese", "native_name": "\u4e2d\u6587", "rtl": False, "default": False},
+    "ja": {"name": "Japanese", "native_name": "\u65e5\u672c\u8a9e", "rtl": False, "default": False},
+    "ar": {"name": "Arabic", "native_name": "\u0627\u0644\u0639\u0631\u0628\u064a\u0629", "rtl": True, "default": False},
+    "pt": {"name": "Portuguese", "native_name": "Portugu\u00eas", "rtl": False, "default": False},
+    "ko": {"name": "Korean", "native_name": "\ud55c\uad6d\uc5b4", "rtl": False, "default": False}
 }
 
 # Translation strings
@@ -1268,14 +1270,14 @@ async def detect_language(
     
     # Simple language detection based on common words
     language_markers = {
-        "es": ["el", "la", "es", "como", "por", "qué"],
+        "es": ["el", "la", "es", "como", "por", "qu\u00e9"],
         "fr": ["le", "la", "est", "comme", "pour", "quoi"],
-        "de": ["der", "die", "das", "ist", "wie", "für"],
-        "zh": ["的", "是", "在", "和", "了", "这"],
-        "ja": ["の", "は", "です", "に", "と", "が"],
-        "ar": ["ال", "في", "هو", "أن", "لم", "لماذا"],
-        "pt": ["o", "a", "é", "como", "por", "que"],
-        "ko": ["의", "은", "입니다", "에", "와", "무엇"]
+        "de": ["der", "die", "das", "ist", "wie", "f\u00fcr"],
+        "zh": ["\u7684", "\u662f", "\u5728", "\u548c", "\u4e86", "\u8fd9"],
+        "ja": ["\u306e", "\u306f", "\u3067\u3059", "\u306b", "\u3068", "\u304c"],
+        "ar": ["\u0627\u0644", "\u0641\u064a", "\u0647\u0648", "\u0623\u0646", "\u0644\u0645", "\u0644\u0645\u0627\u0630\u0627"],
+        "pt": ["o", "a", "\u00e9", "como", "por", "que"],
+        "ko": ["\uc758", "\uc740", "\uc785\ub2c8\ub2e4", "\uc5d0", "\uc640", "\ubb34\uc5c7"]
     }
     
     scores = {}

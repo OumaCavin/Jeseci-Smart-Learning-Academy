@@ -8,8 +8,8 @@ and provide an audit trail and outbox pattern for reliable event processing.
 Models:
 - SyncEventLog: Main table for tracking synchronization events
 - SyncStatus: Current sync status for each entity
-- SyncConflict:记录 detected conflicts between databases
-- ReconciliationRun:记录 reconciliation job runs
+- SyncConflict: Records detected conflicts between databases
+- ReconciliationRun: Records reconciliation job runs
 
 Author: Jeseci Development Team
 """

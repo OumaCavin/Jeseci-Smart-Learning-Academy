@@ -305,8 +305,8 @@ Multi-language support:
 - Spanish (Español)
 - French (Français)
 - German (Deutsch)
-- Chinese (中文)
-- Japanese (日本語)
+- Chinese
+- Japanese
 - Arabic (العربية)
 - Portuguese (Português)
 - Korean (한국어)
