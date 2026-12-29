@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, joinedload
 import json
 
 from backend.config.database import SessionLocal
+from logger_config import logger
 from backend.database.models import (
     User, UserProfile, UserLearningPreference,
     UserConceptProgress, UserLearningPath, UserLessonProgress, LearningSession,
@@ -50,7 +51,11 @@ class UserDashboardStore:
             user = session.query(User).filter(User.user_id == user_id).first()
             return user
         except Exception as e:
-            print(f"Error getting user by ID: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting user by ID: {e}")
             return None
     
     def get_user_internal_id(self, user_id: str) -> Optional[int]:
@@ -174,7 +179,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting user progress: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting user progress: {e}")
             return {"success": False, "error": str(e)}
     
     def _calculate_learning_streak(self, user_internal_id: int) -> int:
@@ -228,7 +237,11 @@ class UserDashboardStore:
             return streak
             
         except Exception as e:
-            print(f"Error calculating streak: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error calculating streak: {e}")
             return 0
     
     # =============================================================================
@@ -306,7 +319,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting learning analytics: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting learning analytics: {e}")
             return {"success": False, "error": str(e)}
     
     def _calculate_engagement_score(self, user_internal_id: int, sessions: List[LearningSession]) -> int:
@@ -344,7 +361,11 @@ class UserDashboardStore:
             return min(100, round(total_score))
             
         except Exception as e:
-            print(f"Error calculating engagement score: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error calculating engagement score: {e}")
             return 0
     
     def _calculate_knowledge_retention(self, user_internal_id: int) -> int:
@@ -389,7 +410,11 @@ class UserDashboardStore:
             return round(retention)
             
         except Exception as e:
-            print(f"Error calculating retention: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error calculating retention: {e}")
             return 50
     
     def _determine_learning_velocity(self, user_internal_id: int, sessions: List[LearningSession]) -> str:
@@ -427,7 +452,11 @@ class UserDashboardStore:
                 return "Slow"
                 
         except Exception as e:
-            print(f"Error determining velocity: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error determining velocity: {e}")
             return "Moderate"
     
     def _generate_recommendations(self, progress_data: Dict, retention: int) -> List[str]:
@@ -574,7 +603,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting courses: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting courses: {e}")
             return {"success": False, "error": str(e)}
     
     def get_course_details(self, course_id: str, user_id: str = "") -> Dict[str, Any]:
@@ -676,7 +709,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting course details: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting course details: {e}")
             return {"success": False, "error": str(e)}
     
     def enroll_in_course(self, user_id: str, course_id: str) -> Dict[str, Any]:
@@ -730,7 +767,11 @@ class UserDashboardStore:
             }
 
         except Exception as e:
-            print(f"Error enrolling in course: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error enrolling in course: {e}")
             session.rollback()
             return {"success": False, "error": str(e)}
     
@@ -858,7 +899,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting learning paths: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting learning paths: {e}")
             return {"success": False, "error": str(e)}
     
     def get_learning_path_details(self, path_id: str, user_id: str = "") -> Dict[str, Any]:
@@ -997,7 +1042,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting learning path details: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting learning path details: {e}")
             return {"success": False, "error": str(e)}
     
     def enroll_in_learning_path(self, user_id: str, path_id: str) -> Dict[str, Any]:
@@ -1061,7 +1110,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error enrolling in learning path: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error enrolling in learning path: {e}")
             session.rollback()
             return {"success": False, "error": str(e)}
     
@@ -1139,7 +1192,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting achievements: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting achievements: {e}")
             return {"success": False, "error": str(e)}
     
     def get_badges(self, user_id: str) -> Dict[str, Any]:
@@ -1198,7 +1255,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting badges: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting badges: {e}")
             return {"success": False, "error": str(e)}
     
     def check_and_award_achievements(self, user_id: str) -> Dict[str, Any]:
@@ -1272,7 +1333,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error checking achievements: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error checking achievements: {e}")
             session.rollback()
             return {"success": False, "error": str(e)}
     
@@ -1353,7 +1418,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting quizzes: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting quizzes: {e}")
             return {"success": False, "error": str(e)}
     
     def get_quiz_by_id(self, quiz_id: str) -> Dict[str, Any]:
@@ -1381,7 +1450,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting quiz: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting quiz: {e}")
             return {"success": False, "error": str(e)}
     
     def submit_quiz_attempt(
@@ -1474,7 +1547,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error submitting quiz: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error submitting quiz: {e}")
             session.rollback()
             return {"success": False, "error": str(e)}
     
@@ -1516,7 +1593,11 @@ class UserDashboardStore:
             }
             
         except Exception as e:
-            print(f"Error getting quiz attempts: {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.error(f"Error getting quiz attempts: {e}")
             return {"success": False, "error": str(e)}
 
 

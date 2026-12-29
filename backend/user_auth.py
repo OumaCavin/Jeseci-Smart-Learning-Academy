@@ -115,6 +115,13 @@ class UserAuthManager:
     def _return_connection(self, conn):
         """Return a connection to the pool"""
         if UserAuthManager._pool and conn:
+            # A connection that still holds an open transaction is discarded by
+            # the pool instead of being reused, which drains the pool.
+            try:
+                if not conn.closed:
+                    conn.rollback()
+            except Exception:
+                pass
             UserAuthManager._pool.putconn(conn)
     
     def register_user(self, username: str, email: str, password: str, 
@@ -423,8 +430,18 @@ class UserAuthManager:
         try:
             cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
             cursor.execute(
-                f"SELECT id, user_id, username, email, first_name, last_name, learning_style, skill_level, created_at, is_admin, admin_role FROM {self.schema}.users WHERE id = %s AND is_active = TRUE",
-                (user_id,)
+                f"""
+                SELECT u.id, u.user_id, u.username, u.email, u.created_at, u.is_admin, u.admin_role,
+                       COALESCE(p.first_name, '') AS first_name,
+                       COALESCE(p.last_name, '') AS last_name,
+                       COALESCE(pr.preferred_difficulty, 'beginner') AS skill_level,
+                       COALESCE(pr.preferred_content_type, 'visual') AS learning_style
+                FROM {self.schema}.users u
+                LEFT JOIN {self.schema}.user_profile p ON p.user_id = u.id
+                LEFT JOIN {self.schema}.user_learning_preferences pr ON pr.user_id = u.id
+                WHERE (u.id::text = %s::text OR u.user_id = %s::text) AND u.is_active = TRUE
+                """,
+                (user_id, user_id)
             )
             user = cursor.fetchone()
             return dict(user) if user else None

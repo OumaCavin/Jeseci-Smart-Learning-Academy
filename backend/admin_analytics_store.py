@@ -11,13 +11,31 @@ import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 try:
-    from database import get_db_connection
+    from database import get_db_connection, get_postgres_manager
     DATABASE_AVAILABLE = True
 except ImportError:
     DATABASE_AVAILABLE = False
 
 # In-memory storage for analytics (complements database data)
 analytics_store = {}
+
+
+def _json_safe(value):
+    """
+    Convert a value that the JSON encoder cannot handle.
+
+    Aggregate columns such as COUNT and AVG come back from PostgreSQL as
+    Decimal, which the standard encoder rejects.
+    """
+    from decimal import Decimal
+
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, (datetime.date, datetime.datetime)):
+        return value.isoformat()
+    if isinstance(value, (bytes, bytearray)):
+        return value.decode("utf-8", "replace")
+    return str(value)
 analytics_lock = threading.Lock()
 
 def initialize_analytics():
@@ -47,7 +65,7 @@ def get_user_analytics() -> Dict[str, Any]:
                 
                 # Get total users count
                 cursor.execute("SELECT COUNT(*) as total FROM users")
-                total_users = cursor.fetchone()['total'] if cursor.fetchone() else 0
+                total_users = (cursor.fetchone() or {}).get('total', 0)
                 
                 # Get active users (logged in within last 7 days)
                 cursor.execute("""
@@ -55,7 +73,7 @@ def get_user_analytics() -> Dict[str, Any]:
                     FROM user_sessions 
                     WHERE last_activity >= datetime('now', '-7 days')
                 """)
-                active_users = cursor.fetchone()['active'] if cursor.fetchone() else 0
+                active_users = (cursor.fetchone() or {}).get('active', 0)
                 
                 # Get new users per day for last 7 days
                 cursor.execute("""
@@ -121,7 +139,7 @@ def get_learning_analytics() -> Dict[str, Any]:
                 
                 # Get total learning sessions
                 cursor.execute("SELECT COUNT(*) as total FROM learning_sessions")
-                total_sessions = cursor.fetchone()['total'] if cursor.fetchone() else 0
+                total_sessions = (cursor.fetchone() or {}).get('total', 0)
                 
                 # Get completed courses count
                 cursor.execute("""
@@ -129,7 +147,7 @@ def get_learning_analytics() -> Dict[str, Any]:
                     FROM user_progress 
                     WHERE status = 'completed'
                 """)
-                completed_courses = cursor.fetchone()['completed'] if cursor.fetchone() else 0
+                completed_courses = (cursor.fetchone() or {}).get('completed', 0)
                 
                 # Get average progress
                 cursor.execute("""
@@ -201,11 +219,11 @@ def get_content_analytics() -> Dict[str, Any]:
                 
                 # Get total courses
                 cursor.execute("SELECT COUNT(*) as total FROM courses")
-                total_courses = cursor.fetchone()['total'] if cursor.fetchone() else 0
+                total_courses = (cursor.fetchone() or {}).get('total', 0)
                 
                 # Get total concepts
                 cursor.execute("SELECT COUNT(*) as total FROM concepts")
-                total_concepts = cursor.fetchone()['total'] if cursor.fetchone() else 0
+                total_concepts = (cursor.fetchone() or {}).get('total', 0)
                 
                 # Get content by difficulty
                 cursor.execute("""
@@ -358,7 +376,7 @@ def get_engagement_metrics(user_id: str = None, cohort_id: str = None) -> Dict[s
                     FROM user_sessions
                     WHERE DATE(last_activity) = DATE('now')
                 """)
-                daily_active = cursor.fetchone()['count'] if cursor.fetchone() else 0
+                daily_active = (cursor.fetchone() or {}).get('count', 0)
                 
                 # Get weekly active users
                 cursor.execute("""
@@ -366,7 +384,7 @@ def get_engagement_metrics(user_id: str = None, cohort_id: str = None) -> Dict[s
                     FROM user_sessions
                     WHERE last_activity >= datetime('now', '-7 days')
                 """)
-                weekly_active = cursor.fetchone()['count'] if cursor.fetchone() else 0
+                weekly_active = (cursor.fetchone() or {}).get('count', 0)
                 
                 # Get monthly active users
                 cursor.execute("""
@@ -374,7 +392,7 @@ def get_engagement_metrics(user_id: str = None, cohort_id: str = None) -> Dict[s
                     FROM user_sessions
                     WHERE last_activity >= datetime('now', '-30 days')
                 """)
-                monthly_active = cursor.fetchone()['count'] if cursor.fetchone() else 0
+                monthly_active = (cursor.fetchone() or {}).get('count', 0)
                 
                 # Get average session duration
                 cursor.execute("""
@@ -785,7 +803,7 @@ def export_table_activity_to_json() -> str:
         }
     }
     
-    return json.dumps(export_data, indent=2)
+    return json.dumps(export_data, indent=2, default=_json_safe)
 
 
 def export_analytics_to_csv() -> str:
@@ -871,7 +889,7 @@ def export_analytics_to_json() -> str:
         }
     }
     
-    return json.dumps(export_data, indent=2)
+    return json.dumps(export_data, indent=2, default=_json_safe)
 
 
 # ==============================================================================
@@ -926,4 +944,4 @@ def export_user_activity_to_json() -> str:
         }
     }
     
-    return json.dumps(export_data, indent=2)
+    return json.dumps(export_data, indent=2, default=_json_safe)

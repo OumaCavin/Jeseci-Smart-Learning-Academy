@@ -1705,3 +1705,46 @@ def create_folder(user_id: int, name: str, description: str = None,
                   parent_folder_id: str = None, color: str = "#3b82f6"):
     """Create a new folder - module-level function for Jac compatibility"""
     return code_execution_store.create_folder(user_id, name, description, parent_folder_id, color)
+
+
+def record_execution(user_id: int, code_content: str, status: str,
+                     output: str, error_message: str = None,
+                     execution_time_ms: int = 0, entry_point: str = "init",
+                     snippet_id: str = None) -> str:
+    """Record a code execution - module-level function for Jac compatibility"""
+    return code_execution_store.record_execution(
+        user_id=user_id,
+        code_content=code_content,
+        status=status,
+        output=output,
+        error_message=error_message,
+        execution_time_ms=execution_time_ms,
+        entry_point=entry_point,
+        snippet_id=snippet_id,
+    )
+
+
+def get_snippet_versions(snippet_id: str):
+    """Get all versions of a snippet - module-level function for Jac compatibility"""
+    return code_execution_store.get_snippet_versions(snippet_id)
+
+
+def get_snippet_test_cases(snippet_id: str, include_hidden: bool = False):
+    """Get all test cases for a snippet - module-level function for Jac compatibility"""
+    return code_execution_store.get_snippet_test_cases(snippet_id, include_hidden)
+
+
+def create_debug_session(user_id: int, snippet_id: str, status: str = None,
+                         started_at=None) -> str:
+    """Create a debug session - module-level function for Jac compatibility"""
+    return code_execution_store.create_debug_session(user_id, snippet_id)
+
+
+def get_debug_session(session_id: str):
+    """Get a debug session - module-level function for Jac compatibility"""
+    return code_execution_store.get_debug_session(session_id)
+
+
+def get_user_folders(user_id: int, parent_folder_id: str = None):
+    """Get all folders for a user - module-level function for Jac compatibility"""
+    return code_execution_store.get_user_folders(user_id, parent_folder_id)

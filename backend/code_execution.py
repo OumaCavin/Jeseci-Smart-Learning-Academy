@@ -820,6 +820,28 @@ def evaluate_expression(code: str, expression: str, current_line: int = 1, varia
         }
 
 
+def _resolve_jac_executable() -> str:
+    """
+    Locate the Jaclang command line executable.
+
+    The executable is looked up on the path first and then next to the
+    interpreter that runs the application, which is where a virtual
+    environment installs it.
+    """
+    import shutil
+    import sys
+
+    found = shutil.which("jac")
+    if found:
+        return found
+
+    candidate = os.path.join(os.path.dirname(sys.executable), "jac")
+    if os.path.exists(candidate):
+        return candidate
+
+    return "jac"
+
+
 def compile_to_ir(code: str, entry_point: str = "init") -> Dict[str, Any]:
     """
     Compile Jaclang code to Intermediate Representation (IR).
@@ -850,11 +872,14 @@ def compile_to_ir(code: str, entry_point: str = "init") -> Dict[str, Any]:
         # Write code to file
         code_file = executor.sandbox.write_code_file(temp_dir, code, "jac")
         
-        # Build compile command
-        cmd = ['jac', 'compile', '--ir', code_file]
-        if entry_point:
-            cmd.extend(['--entry', entry_point])
-        
+        # Build the intermediate representation.
+        #
+        # The Jaclang command line has no "compile" subcommand. The "build"
+        # subcommand compiles a .jac file into a .jir file, which is the
+        # intermediate representation.
+        jac_executable = _resolve_jac_executable()
+        cmd = [jac_executable, 'build', code_file]
+
         # Execute compile command
         result = subprocess.run(
             cmd,
@@ -863,13 +888,24 @@ def compile_to_ir(code: str, entry_point: str = "init") -> Dict[str, Any]:
             timeout=30,
             cwd=temp_dir
         )
-        
+
         if result.returncode == 0:
             # Compilation successful - look for IR output
-            ir_file = code_file.replace('.jac', '.ir')
+            ir_file = code_file.replace('.jac', '.jir')
             if os.path.exists(ir_file):
-                with open(ir_file, 'r') as f:
-                    ir_output = f.read()
+                with open(ir_file, 'rb') as handle:
+                    raw = handle.read()
+
+                try:
+                    ir_output = raw.decode('utf-8')
+                except UnicodeDecodeError:
+                    # The intermediate representation is a binary format, so it
+                    # is reported as a size rather than as text.
+                    ir_output = (
+                        "Intermediate representation compiled successfully "
+                        "(%d bytes)." % len(raw)
+                    )
+
                 return {
                     "success": True,
                     "ir_output": ir_output,

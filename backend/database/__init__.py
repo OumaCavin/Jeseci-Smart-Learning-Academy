@@ -110,11 +110,47 @@ PostgresConnectionManager = PostgresManager
 Neo4jConnectionManager = Neo4jManager
 
 def get_db_connection():
-    """Get a raw connection from the pool"""
+    """
+    Borrow a connection from the pool.
+
+    The returned wrapper returns the connection to the pool when it is closed
+    and rolls back any open transaction first. A connection that is closed
+    directly, or that is returned while it still holds a transaction, is
+    dropped from the pool, which drains the pool within a few dozen requests.
+    """
     return get_postgres_manager().get_connection()
 
 def get_dual_write_manager():
     return dual_write_manager
+
+
+def test_all_connections() -> dict:
+    """
+    Test the PostgreSQL and Neo4j connections.
+
+    Returns:
+        A dictionary with a "postgresql" and a "neo4j" flag.
+    """
+    results = {"postgresql": False, "neo4j": False}
+
+    try:
+        connection = get_postgres_manager().get_connection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+            results["postgresql"] = True
+        finally:
+            connection.close()
+    except Exception as error:
+        logger.warning(f"PostgreSQL connection test failed: {error}")
+
+    try:
+        results["neo4j"] = bool(get_neo4j_manager().connect())
+    except Exception as error:
+        logger.warning(f"Neo4j connection test failed: {error}")
+
+    return results
 
 def get_neo4j_manager():
     return neo4j_manager

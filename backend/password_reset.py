@@ -523,6 +523,11 @@ The Jeseci Smart Learning Academy Team
 
 # Module-level functions for use by Jaclang walkers
 
+def create_reset_request(email: str, ip_address: str = None, user_agent: str = None) -> dict:
+    """Create a password reset request - module-level function for Jac compatibility"""
+    return reset_manager.create_reset_request(email, ip_address, user_agent)
+
+
 def create_password_reset_request(email: str, ip_address: str = None, user_agent: str = None) -> dict:
     """Create a password reset request for the given email"""
     return reset_manager.create_reset_request(email, ip_address, user_agent)

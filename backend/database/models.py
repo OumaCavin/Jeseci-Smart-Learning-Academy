@@ -14,12 +14,14 @@ Comprehensive schema including:
 - System: SystemLog, SystemHealth, AIAgent
 """
 
+import uuid
 from datetime import datetime, timezone
 from typing import List, Optional, Any
 from sqlalchemy import (
     String, Integer, Text, DateTime, Boolean, ForeignKey, 
-    UniqueConstraint, Index, Float, JSON, Table, Column
+    UniqueConstraint, Index, Float, JSON, Table, Column, Uuid
 )
+from sqlalchemy.dialects.postgresql import INET
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.config.database import Base
 
@@ -199,7 +201,7 @@ class Concept(Base):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     detailed_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     complexity_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    cognitive_load: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    cognitive_load: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     estimated_time_minutes: Mapped[int] = mapped_column(Integer, default=15)
     key_terms: Mapped[Optional[str]] = mapped_column(JSON, nullable=True)  # List of key terms
     synonyms: Mapped[Optional[str]] = mapped_column(JSON, nullable=True)  # List of synonyms
@@ -591,7 +593,7 @@ class LearningSession(Base):
     device_info: Mapped[Optional[str]] = mapped_column(JSON, nullable=True)
     browser_info: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     platform: Mapped[str] = mapped_column(String(50), default='web')
-    ip_address: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    ip_address: Mapped[Optional[str]] = mapped_column(INET, nullable=True)
     user_agent: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     session_events: Mapped[Optional[str]] = mapped_column(JSON, nullable=True)
     meta_data: Mapped[Optional[str]] = mapped_column(JSON, nullable=True)
@@ -676,7 +678,7 @@ class QuizAttempt(Base):
     __tablename__ = "quiz_attempts"
     __table_args__ = {"schema": "jeseci_academy", "extend_existing": True}
     
-    attempt_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    attempt_id: Mapped[str] = mapped_column(String(50), primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("jeseci_academy.users.id", ondelete="CASCADE"))
     quiz_id: Mapped[str] = mapped_column(String(50), ForeignKey("jeseci_academy.quizzes.quiz_id", ondelete="CASCADE"))
     concept_id: Mapped[Optional[str]] = mapped_column(String(50), ForeignKey("jeseci_academy.concepts.concept_id", ondelete="SET NULL"), nullable=True)
@@ -1110,7 +1112,7 @@ class SnippetVersion(Base):
     __tablename__ = "snippet_versions"
     __table_args__ = {"schema": "jeseci_academy"}
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
     snippet_id: Mapped[str] = mapped_column(String(50), ForeignKey("jeseci_academy.code_snippets.snippet_id", ondelete="CASCADE"), nullable=False)
     version_number: Mapped[int] = mapped_column(Integer, nullable=False)
     code_content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -1121,7 +1123,6 @@ class SnippetVersion(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc))
     
     # Audit and soft delete fields
-    created_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     updated_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -1142,7 +1143,7 @@ class TestCase(Base):
     __tablename__ = "test_cases"
     __table_args__ = {"schema": "jeseci_academy"}
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
     snippet_id: Mapped[str] = mapped_column(String(50), ForeignKey("jeseci_academy.code_snippets.snippet_id", ondelete="CASCADE"), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     input_data: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -1155,7 +1156,6 @@ class TestCase(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc))
     
     # Audit and soft delete fields
-    created_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     updated_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
@@ -1175,7 +1175,7 @@ class DebugSession(Base):
     __tablename__ = "debug_sessions"
     __table_args__ = {"schema": "jeseci_academy"}
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
     session_id: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     snippet_id: Mapped[str] = mapped_column(String(50), ForeignKey("jeseci_academy.code_snippets.snippet_id", ondelete="CASCADE"), nullable=False)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("jeseci_academy.users.id", ondelete="CASCADE"), nullable=False)
@@ -2017,7 +2017,7 @@ class AuditLog(Base):
     changed_fields: Mapped[Optional[str]] = mapped_column(JSON, nullable=True)
     performed_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     performed_by_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    ip_address: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    ip_address: Mapped[Optional[str]] = mapped_column(INET, nullable=True)
     user_agent: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     request_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     session_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -2056,7 +2056,7 @@ class ContentView(Base):
     content_type: Mapped[str] = mapped_column(String(50), nullable=False)
     user_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     session_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    ip_address: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    ip_address: Mapped[Optional[str]] = mapped_column(INET, nullable=True)
     user_agent: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     viewed_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     view_duration: Mapped[int] = mapped_column(Integer, default=0)
@@ -2132,7 +2132,7 @@ class Notification(Base):
     __tablename__ = "notifications"
     __table_args__ = {"schema": "jeseci_academy", "extend_existing": True}
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[int] = mapped_column(Integer, ForeignKey("jeseci_academy.users.id", ondelete="CASCADE"))
     type: Mapped[str] = mapped_column(String(50), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -2191,7 +2191,7 @@ class ContactMessage(Base):
     read_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     responded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     responded_by: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    ip_address: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    ip_address: Mapped[Optional[str]] = mapped_column(INET, nullable=True)
     user_agent: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     meta_data: Mapped[Optional[str]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

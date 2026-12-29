@@ -7,6 +7,59 @@ from typing import Optional, List, Dict, Any
 # Set up logging
 logger = logging.getLogger(__name__)
 
+class PooledConnection:
+    """
+    A connection borrowed from the PostgreSQL pool.
+
+    Closing this wrapper returns the connection to the pool. Closing the
+    underlying psycopg2 connection directly would drop it from the pool and
+    drain the pool after a few dozen requests.
+    """
+
+    def __init__(self, manager, connection):
+        self._manager = manager
+        self._connection = connection
+
+    def __getattr__(self, name):
+        return getattr(self._connection, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
+        return False
+
+    def close(self):
+        """Roll the transaction back and return the connection to the pool."""
+        connection = self._connection
+        if connection is None:
+            return
+
+        self._connection = None
+
+        try:
+            if not connection.closed:
+                connection.rollback()
+        except Exception:
+            pass
+
+        try:
+            self._manager._pool.putconn(connection)
+        except Exception:
+            try:
+                connection.close()
+            except Exception:
+                pass
+
+    def __del__(self):
+        """Return the connection when the caller forgets to close it."""
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
 class PostgresManager:
     _instance = None
     _pool = None
@@ -51,10 +104,29 @@ class PostgresManager:
             raise
 
     def get_connection(self):
-        return self._pool.getconn()
+        """
+        Borrow a connection from the pool.
+
+        The connection is wrapped so that closing it returns it to the pool.
+        Closing the underlying psycopg2 connection instead drops it from the
+        pool, which drains the pool after a few dozen requests.
+        """
+        return PooledConnection(self, self._pool.getconn())
 
     def return_connection(self, conn):
+        """Return a connection to the pool."""
+        if isinstance(conn, PooledConnection):
+            conn.close()
+            return
+
         if self._pool:
+            # A connection that still holds an open transaction is discarded by
+            # the pool instead of being reused, which drains the pool.
+            try:
+                if not conn.closed:
+                    conn.rollback()
+            except Exception:
+                pass
             self._pool.putconn(conn)
 
     def execute_query(self, query: str, params: tuple = None, fetch: bool = True) -> Optional[List[Dict[str, Any]]]:

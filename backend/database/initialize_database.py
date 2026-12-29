@@ -2514,7 +2514,20 @@ def initialize_database():
         create_collaboration_tables(cursor)
         create_code_snippets_tables(cursor)
         create_indexes(cursor)
-        
+
+        # Align the schema with the SQLAlchemy models. The models declare a
+        # richer schema than the bootstrap statements above, and reading a
+        # column that the database does not have raises an UndefinedColumn
+        # error in the dashboard and the progress features.
+        try:
+            from backend.database.align_schema_with_models import (
+                align_schema_with_models,
+            )
+
+            align_schema_with_models(cursor, DB_SCHEMA)
+        except Exception as align_error:
+            logger.warning(f"Schema alignment skipped: {align_error}")
+
         conn.commit()
         
         logger.info("")
