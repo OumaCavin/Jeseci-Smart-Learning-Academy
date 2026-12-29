@@ -10,9 +10,11 @@ Author: Cavin Otieno
 
 import os
 import sys
+import asyncio
 import logging
+from contextlib import asynccontextmanager
 from typing import Optional, Dict, Any, List
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
@@ -56,20 +58,110 @@ else:
     AI_CONTENT_ROUTER = None
     logger.info("AI Content generation is disabled (AI_CONTENT_ENABLED=false)")
 
+# =============================================================================
+# Runtime configuration
+# =============================================================================
+
+# Origins used when CORS_ORIGINS is not set. A deployed environment must set
+# CORS_ORIGINS to the origin that actually serves the frontend.
+LOCAL_DEVELOPMENT_ORIGINS = [
+    "http://localhost:3000",
+    "http://localhost:5173",
+    "http://127.0.0.1:3000",
+    "http://127.0.0.1:5173",
+]
+
+# Database bootstrap retry policy, applied during application startup.
+DATABASE_INIT_ATTEMPTS = int(os.getenv("DATABASE_INIT_ATTEMPTS", 5))
+DATABASE_INIT_RETRY_DELAY_SECONDS = int(os.getenv("DATABASE_INIT_RETRY_DELAY_SECONDS", 5))
+
+
+def _resolve_cors_configuration() -> tuple:
+    """
+    Resolve the CORS policy from the environment.
+
+    The deployed frontend and the API are served from different origins, so the
+    allowed origins have to be listed explicitly. A wildcard origin is only
+    accepted when credentials are disabled, because browsers reject a wildcard
+    origin on credentialed requests.
+    """
+    configured = os.getenv("CORS_ORIGINS", "").strip()
+
+    if configured:
+        origins = [
+            origin.strip().rstrip("/")
+            for origin in configured.split(",")
+            if origin.strip()
+        ]
+    else:
+        origins = list(LOCAL_DEVELOPMENT_ORIGINS)
+
+    allow_wildcard = "*" in origins
+    if allow_wildcard:
+        origins = ["*"]
+
+    credentials_requested = os.getenv(
+        "CORS_ALLOW_CREDENTIALS", "true"
+    ).strip().lower() in ("1", "true", "yes")
+
+    return origins, credentials_requested and not allow_wildcard
+
+
+CORS_ORIGINS, CORS_ALLOW_CREDENTIALS = _resolve_cors_configuration()
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    """
+    Application lifespan handler.
+
+    The schema bootstrap runs here rather than during module import so that the
+    process always binds its port. When the database is unreachable the service
+    still starts and reports a degraded state on the health endpoint instead of
+    crash looping without a listening socket.
+    """
+    if os.getenv("AUTO_INIT_DATABASE", "true").strip().lower() in ("0", "false", "no"):
+        logger.info("Automatic database initialization is disabled (AUTO_INIT_DATABASE)")
+    else:
+        from database.initialize_database import initialize_database
+
+        for attempt in range(1, DATABASE_INIT_ATTEMPTS + 1):
+            try:
+                succeeded = await asyncio.to_thread(initialize_database)
+            except Exception as error:
+                logger.error(
+                    f"Database schema initialization attempt {attempt} raised: {error}"
+                )
+                succeeded = False
+
+            if succeeded:
+                logger.info("Database schema initialization completed")
+                break
+
+            logger.warning(
+                f"Database schema initialization attempt {attempt} did not complete"
+            )
+            if attempt < DATABASE_INIT_ATTEMPTS:
+                await asyncio.sleep(DATABASE_INIT_RETRY_DELAY_SECONDS)
+
+    yield
+
+
 # Initialize FastAPI app
 app = FastAPI(
     title="Jeseci Smart Learning Academy API",
     description="HTTP REST API for the Jeseci Smart Learning Academy - Jaclang Backend",
     version="7.0.0",
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
+    lifespan=lifespan
 )
 
 # Add CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=CORS_ORIGINS,
+    allow_credentials=CORS_ALLOW_CREDENTIALS,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -255,14 +347,59 @@ async def init():
         }
     }
 
+def _check_postgres() -> str:
+    """
+    Probe PostgreSQL and report its state.
+
+    A dedicated short-lived connection is used so the health endpoint never
+    consumes a pooled connection or blocks on an unreachable database.
+    """
+    try:
+        import psycopg2
+
+        connection = psycopg2.connect(
+            host=os.getenv("POSTGRES_HOST", "localhost"),
+            port=int(os.getenv("POSTGRES_PORT", 5432)),
+            database=os.getenv("POSTGRES_DB", "jeseci_learning_academy"),
+            user=os.getenv("POSTGRES_USER", "jeseci_academy_user"),
+            password=os.getenv("POSTGRES_PASSWORD", "REDACTED_BY_CAVIN"),
+            connect_timeout=int(os.getenv("POSTGRES_CONNECT_TIMEOUT", 5))
+        )
+
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+        finally:
+            connection.close()
+
+        return "connected"
+    except Exception as error:
+        logger.warning(f"PostgreSQL health probe failed: {error}")
+        return "disconnected"
+
+
+def _check_neo4j() -> str:
+    """Probe Neo4j and report its state."""
+    try:
+        neo4j_manager = db_module.get_neo4j_manager()
+        report = neo4j_manager.verify_setup()
+        if isinstance(report, dict) and report.get("connected"):
+            return "connected"
+        return "disconnected"
+    except Exception as error:
+        logger.warning(f"Neo4j health probe failed: {error}")
+        return "disconnected"
+
+
 @app.get("/health", response_model=HealthResponse)
 async def health_check():
     """Health check endpoint"""
     import datetime
-    
+
     # Check OpenAI configuration
     api_key = os.getenv("OPENAI_API_KEY", "")
-    
+
     # Determine AI status based on configuration and API key
     if not app_config.is_ai_content_enabled():
         ai_status = "disabled"
@@ -270,13 +407,15 @@ async def health_check():
         ai_status = "fallback"
     else:
         ai_status = "available"
-    
+
+    database_status = _check_postgres()
+
     return HealthResponse(
         service="Jeseci Smart Learning Academy API",
-        status="healthy",
+        status="healthy" if database_status == "connected" else "degraded",
         version="7.0.0",
         timestamp=datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ"),
-        database_status="connected",
+        database_status=database_status,
         ai_status=ai_status,
         architecture="Pure Jaclang Backend with FastAPI"
     )
@@ -1034,13 +1173,70 @@ async def get_graph_stats():
 @app.get("/db/health", response_model=Dict[str, Any])
 async def check_database_health():
     """Check database connections"""
-    result = db_module.test_all_connections()
-    
+    postgresql_status = _check_postgres()
+    neo4j_status = _check_neo4j()
+
     return {
-        "postgresql": result.get('postgresql', False),
-        "neo4j": result.get('neo4j', False),
-        "status": "healthy" if result.get('postgresql') else "degraded"
+        "postgresql": postgresql_status == "connected",
+        "neo4j": neo4j_status == "connected",
+        "status": "healthy" if postgresql_status == "connected" else "degraded"
     }
+
+# =============================================================================
+# Walker API Proxy
+# =============================================================================
+# The frontend talks to the Jaclang walker API under /walker/*. The walker
+# engine runs as a separate process on the same host, and this proxy forwards
+# those requests so that a single public origin serves the whole application.
+#
+# The proxy route is registered last on purpose. FastAPI matches routes in
+# registration order, so every explicit route above keeps priority and this
+# catch-all only receives requests that nothing else claimed.
+
+JAC_API_BASE_URL = os.getenv("JAC_API_BASE_URL", "http://127.0.0.1:8001").rstrip("/")
+
+# Headers that must not be forwarded to the upstream engine.
+HOP_BY_HOP_HEADERS = {"host", "content-length", "connection", "keep-alive"}
+
+
+@app.api_route(
+    "/walker/{walker_path:path}",
+    methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+)
+async def proxy_walker_request(walker_path: str, request: Request):
+    """Forward a walker API request to the Jaclang engine."""
+    target = f"{JAC_API_BASE_URL}/walker/{walker_path}"
+
+    headers = {
+        key: value
+        for key, value in request.headers.items()
+        if key.lower() not in HOP_BY_HOP_HEADERS
+    }
+
+    try:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=120) as client:
+            upstream = await client.request(
+                request.method,
+                target,
+                content=await request.body(),
+                headers=headers,
+                params=dict(request.query_params),
+            )
+    except Exception as error:
+        logger.error(f"Walker API proxy request to {target} failed: {error}")
+        raise HTTPException(
+            status_code=502,
+            detail="The walker API is unavailable. Please try again shortly.",
+        ) from error
+
+    return Response(
+        content=upstream.content,
+        status_code=upstream.status_code,
+        media_type=upstream.headers.get("content-type", "application/json"),
+    )
+
 
 # =============================================================================
 # Main Entry Point
