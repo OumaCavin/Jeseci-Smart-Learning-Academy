@@ -14,7 +14,9 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 from typing import Optional, Dict, Any, List
+import json
 from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
@@ -39,6 +41,7 @@ logger.info(f"Application configuration loaded: {app_config.get_config_summary()
 # Import database and auth modules
 import database as db_module
 import user_auth as auth_module
+from admin_auth import AdminRole
 from admin_routes import admin_router
 from content_admin import content_admin_router
 from admin_content_store import initialize_concepts
@@ -1198,6 +1201,119 @@ JAC_API_BASE_URL = os.getenv("JAC_API_BASE_URL", "http://127.0.0.1:8001").rstrip
 # Headers that must not be forwarded to the upstream engine.
 HOP_BY_HOP_HEADERS = {"host", "content-length", "connection", "keep-alive"}
 
+# Walkers that expose administrative data. The enforcement lives here rather
+# than in each walker, because a walker that forgets its own check would
+# otherwise publish administrative data to anonymous callers.
+SUPER_ADMIN_WALKER_PREFIXES = ("admin_audit", "admin_cache", "moderation_")
+ADMIN_WALKER_PREFIXES = ("admin_",)
+
+
+# Resolved numeric user identifiers, keyed by the string form of the user id.
+# The mapping is stable for the lifetime of an account, so the lookup only has
+# to happen once per user per process.
+_numeric_user_cache: Dict[str, Optional[int]] = {}
+
+
+def _resolve_numeric_user_id(user_id: Any) -> Optional[int]:
+    """
+    Resolve a user identifier to the integer primary key of the users table.
+
+    The schema stores the owner on almost every table as an integer column,
+    while the token carries the string form of the user id. The stores expect
+    the integer, so the mapping is resolved once and then cached.
+    """
+    if user_id is None:
+        return None
+
+    if isinstance(user_id, int):
+        return user_id
+
+    key = str(user_id)
+
+    if key in _numeric_user_cache:
+        return _numeric_user_cache[key]
+
+    resolved = None
+    try:
+        record = auth_module.get_user_by_id(user_id=key)
+        if record and record.get("id") is not None:
+            resolved = int(record["id"])
+    except Exception as error:
+        logger.warning(f"Could not resolve the numeric user id for {key}: {error}")
+
+    _numeric_user_cache[key] = resolved
+    return resolved
+
+
+def _resolve_walker_identity(request: Request) -> Optional[Dict[str, Any]]:
+    """
+    Resolve the authenticated identity of a walker request.
+
+    The engine does not understand the application token, so the identity is
+    resolved here and forwarded as reserved fields on the walker payload. The
+    engine lifts them into the request context the walkers read.
+    """
+    header = request.headers.get("authorization", "")
+
+    if not header.lower().startswith("bearer "):
+        return None
+
+    token = header[7:].strip()
+    if not token:
+        return None
+
+    token_data = auth_module.validate_jwt_token(token)
+
+    if not token_data.get("valid"):
+        return None
+
+    string_user_id = token_data.get("user_id")
+    numeric_user_id = _resolve_numeric_user_id(string_user_id)
+
+    return {
+        "_jac_user_id": numeric_user_id if numeric_user_id is not None else string_user_id,
+        "_jac_user_string_id": string_user_id,
+        "_jac_username": token_data.get("username"),
+        "_jac_email": token_data.get("email"),
+        "_jac_admin_role": token_data.get("admin_role", "student"),
+        "_jac_is_admin": bool(token_data.get("is_admin")),
+    }
+
+
+def _check_walker_scope(walker_path: str, identity: Optional[Dict[str, Any]]):
+    """
+    Enforce the administrative scope of a walker.
+
+    Returns a rejection payload when the caller is not allowed to reach the
+    walker, and None when the request may continue.
+    """
+    walker_name = walker_path.split("/")[0]
+
+    if walker_name.startswith(SUPER_ADMIN_WALKER_PREFIXES):
+        required_role = AdminRole.SUPER_ADMIN
+    elif walker_name.startswith(ADMIN_WALKER_PREFIXES):
+        required_role = AdminRole.ADMIN
+    else:
+        return None
+
+    if identity is None:
+        return {
+            "success": False,
+            "error": "Authentication required",
+            "code": "UNAUTHORIZED",
+        }
+
+    role = identity.get("_jac_admin_role", AdminRole.STUDENT)
+
+    if not AdminRole.has_permission(role, required_role):
+        return {
+            "success": False,
+            "error": f"The '{walker_name}' walker requires the '{required_role}' role",
+            "code": "FORBIDDEN",
+        }
+
+    return None
+
 
 @app.api_route(
     "/walker/{walker_path:path}",
@@ -1207,11 +1323,29 @@ async def proxy_walker_request(walker_path: str, request: Request):
     """Forward a walker API request to the Jaclang engine."""
     target = f"{JAC_API_BASE_URL}/walker/{walker_path}"
 
+    identity = _resolve_walker_identity(request)
+
+    rejection = _check_walker_scope(walker_path, identity)
+    if rejection is not None:
+        return JSONResponse(status_code=403, content=rejection)
+
     headers = {
         key: value
         for key, value in request.headers.items()
         if key.lower() not in HOP_BY_HOP_HEADERS
     }
+
+    body = await request.body()
+
+    if identity:
+        try:
+            payload = json.loads(body) if body else {}
+        except ValueError:
+            payload = None
+
+        if isinstance(payload, dict):
+            payload.update(identity)
+            body = json.dumps(payload).encode("utf-8")
 
     try:
         import httpx
@@ -1220,7 +1354,7 @@ async def proxy_walker_request(walker_path: str, request: Request):
             upstream = await client.request(
                 request.method,
                 target,
-                content=await request.body(),
+                content=body,
                 headers=headers,
                 params=dict(request.query_params),
             )
