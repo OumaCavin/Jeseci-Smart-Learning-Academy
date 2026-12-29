@@ -1,0 +1,63 @@
+graph TB
+    subgraph Root["Application Shell"]
+        APP["App.tsx<br/>Router and layout"]
+        THEME["Theme Provider<br/>next-themes"]
+        TOAST["Toast Provider<br/>sonner"]
+    end
+
+    subgraph Contexts["State Contexts"]
+        AUTH["AuthContext<br/>session and token"]
+        PROGRESS["ProgressContext"]
+        NOTIFY["NotificationContext"]
+    end
+
+    subgraph Pages["Pages"]
+        LANDING["Landing"]
+        LOGIN["Login"]
+        REGISTER["Register"]
+        DASH["Dashboard"]
+        COURSES["Course Catalog"]
+        PATHS["Learning Paths"]
+        CONCEPTS["Concepts Graph"]
+        QUIZ["Quiz Runner"]
+        CODE["Code Editor"]
+        ADMIN["Admin Dashboard"]
+    end
+
+    subgraph Services["Service Layer"]
+        API["api.ts<br/>walker contract"]
+        ADMINAPI["adminApi.ts"]
+        CONTACT["contactService.ts"]
+        ACTIVITY["activityService.ts"]
+        OPENAI["openaiService.ts"]
+        CONFIG["lib/apiConfig.ts<br/>shared base URL"]
+    end
+
+    subgraph Components["Reusable Components"]
+        SHELL["AppShell and Navigation"]
+        CARDS["Content Cards"]
+        CHARTS["Recharts Panels"]
+        MONACOC["Monaco Editor"]
+    end
+
+    APP --> LANDING
+    APP --> LOGIN
+    APP --> REGISTER
+    APP --> DASH
+    APP --> COURSES
+    APP --> PATHS
+    APP --> CONCEPTS
+    APP --> QUIZ
+    APP --> CODE
+    APP --> ADMIN
+    APP --> AUTH
+    APP --> SHELL
+    AUTH --> API
+    AUTH --> ADMINAPI
+    DASH --> ACTIVITY
+    DASH --> CHARTS
+    CODE --> MONACOC
+    REGISTER --> CONTACT
+    API --> CONFIG
+    ADMINAPI --> CONFIG
+    CONTACT --> CONFIG

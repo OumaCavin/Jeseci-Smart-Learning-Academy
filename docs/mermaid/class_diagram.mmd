@@ -1,124 +1,60 @@
 classDiagram
-    %% Core Walkers
     class Walker {
         <<abstract>>
         +has attributes: dict
         +can execute() Report
+        +report(payload)
     }
-    
-    class InitWalker {
-        +welcome_msg: str
-        +version: str
-        +architecture: str
-        +with entry()
-    }
-    
-    class HealthCheckWalker {
-        +status: str
-        +timestamp: str
-        +with health_check()
-    }
-    
-    %% Authentication Walkers
-    class UserCreateWalker {
-        +username: str
-        +email: str
-        +password: str
-        +first_name: str
-        +last_name: str
-        +with user_create()
-    }
-    
-    class UserLoginWalker {
-        +username: str
-        +password: str
-        +with user_login()
-    }
-    
-    %% Course Walkers
-    class CoursesWalker {
-        +with courses()
-    }
-    
-    class CourseCreateWalker {
-        +title: str
-        +description: str
-        +domain: str
-        +difficulty: str
-        +with course_create()
-    }
-    
-    %% Progress Walkers
-    class UserProgressWalker {
-        +user_id: str
-        +with user_progress()
-    }
-    
-    class LearningSessionWalker {
-        +user_id: str
-        +module_id: str
-        +with learning_session_start()
-    }
-    
-    %% Graph Walkers
-    class GraphInitWalker {
-        +with graph_init()
-    }
-    
-    class GraphConceptsWalker {
-        +with graph_concepts()
-    }
-    
-    class GraphPathsWalker {
-        +with graph_paths()
-    }
-    
-    class GraphUserProgressWalker {
-        +user_id: str
-        +with graph_user_progress()
-    }
-    
-    class GraphSeedWalker {
-        +with graph_seed()
-    }
-    
-    class GraphRecommendationsWalker {
-        +user_id: str
-        +limit: int
-        +with graph_recommendations()
-    }
-    
-    %% Relationships
-    Walker <|-- InitWalker
-    Walker <|-- HealthCheckWalker
-    Walker <|-- UserCreateWalker
-    Walker <|-- UserLoginWalker
-    Walker <|-- CoursesWalker
-    Walker <|-- CourseCreateWalker
-    Walker <|-- UserProgressWalker
-    Walker <|-- LearningSessionWalker
-    Walker <|-- GraphInitWalker
-    Walker <|-- GraphConceptsWalker
-    Walker <|-- GraphPathsWalker
-    Walker <|-- GraphUserProgressWalker
-    Walker <|-- GraphSeedWalker
-    Walker <|-- GraphRecommendationsWalker
-    
-    %% Database Integration
-    class PostgresConnectionManager {
-        +get_connection()
-        +execute_query()
-        +test_connection()
-    }
-    
-    class Neo4jConnectionManager {
-        +get_session()
-        +execute_query()
-        +test_connection()
-    }
-    
+
     class UserAuthManager {
-        +register_user()
-        +authenticate_user()
-        +get_user_by_id()
+        +register_user() dict
+        +authenticate_user() dict
+        +verify_email() dict
+        +get_user_by_id() dict
+        +validate_jwt_token() dict
     }
+
+    class EmailVerification {
+        +generate_verification_token() str
+        +send_verification_email() dict
+        +send_welcome_email() dict
+        +_dispatch_email() dict
+    }
+
+    class PostgresManager {
+        +get_connection() Connection
+        +execute_query() list
+        +return_connection(conn)
+    }
+
+    class Neo4jManager {
+        +connect() bool
+        +execute_query() list
+        +execute_write() list
+        +verify_setup() dict
+    }
+
+    class DualWriteManager {
+        +write(user, event)
+        +sync_to_graph()
+    }
+
+    class ApiClient {
+        +register() dict
+        +login() dict
+        +verifyEmail(token) dict
+        +makeRequest(endpoint, options) any
+    }
+
+    class ApiConfig {
+        +resolveApiBaseUrl() str
+        +API_BASE_URL: str
+    }
+
+    UserAuthManager --> PostgresManager
+    UserAuthManager --> Neo4jManager
+    UserAuthManager --> EmailVerification
+    DualWriteManager --> PostgresManager
+    DualWriteManager --> Neo4jManager
+    ApiClient --> ApiConfig
+    ApiClient --> Walker : HTTP contract

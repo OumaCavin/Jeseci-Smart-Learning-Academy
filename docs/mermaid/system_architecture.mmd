@@ -1,0 +1,51 @@
+graph TB
+    subgraph Client["Client Layer"]
+        BROWSER["Web Browser"]
+        SPA["React 18 + Vite Single Page Application<br/>TypeScript, Tailwind CSS, Radix UI"]
+        MONACO["Monaco Code Editor"]
+        CHARTS["Recharts Analytics Views"]
+    end
+
+    subgraph Edge["Public API Edge - FastAPI"]
+        ROUTER["Route Dispatcher"]
+        CORS["CORS Middleware<br/>allow_origins from CORS_ORIGINS"]
+        HEALTH["Health Endpoint /health"]
+        REST["REST Surface<br/>/auth, /admin, /graph, /courses"]
+        PROXY["Walker Proxy<br/>/walker/{path}"]
+    end
+
+    subgraph Engine["Jaclang Walker Engine"]
+        WALKERS["280 Walkers<br/>user_create, user_login, courses, quizzes"]
+        LIB["Jaclang Runtime<br/>Object Spatial Programming"]
+        JACFORMAT["Jaclang Format Walker"]
+    end
+
+    subgraph Data["Data Layer"]
+        PG[("PostgreSQL<br/>Schema jeseci_academy")]
+        NEO[("Neo4j Graph<br/>Concept Relationships")]
+        REDIS[("Redis<br/>Sync Engine Queue")]
+    end
+
+    subgraph Services["External Services"]
+        RESEND["Resend HTTPS API<br/>Transactional Email"]
+        OPENAI["OpenAI API<br/>Content Generation"]
+    end
+
+    BROWSER --> SPA
+    SPA --> CHARTS
+    SPA --> MONACO
+    SPA --> ROUTER
+    ROUTER --> CORS
+    CORS --> HEALTH
+    CORS --> REST
+    CORS --> PROXY
+    PROXY --> WALKERS
+    JACFORMAT --> REST
+    WALKERS --> LIB
+    REST --> PG
+    WALKERS --> PG
+    WALKERS --> NEO
+    LIB --> REDIS
+    WALKERS --> RESEND
+    WALKERS --> OPENAI
+    REST --> OPENAI

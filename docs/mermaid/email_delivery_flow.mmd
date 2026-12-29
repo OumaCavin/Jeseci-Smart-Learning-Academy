@@ -1,0 +1,16 @@
+graph TB
+    REG["Registration Request"] --> TOKEN["Generate verification token"]
+    TOKEN --> STORE["Store token and expiry in PostgreSQL"]
+    STORE --> PROVIDER{"EMAIL_PROVIDER"}
+    PROVIDER -->|"resend"| KEY{"RESEND_API_KEY set?"}
+    KEY -->|"yes"| HTTPS["POST https://api.resend.com/emails"]
+    HTTPS -->|"200"| DELIVERED["Verification email delivered"]
+    HTTPS -->|"4xx or 5xx"| FAILED["Delivery failure reported"]
+    KEY -->|"no"| LINK["Log the verification link"]
+    LINK --> REPORT["Return success false, method unconfigured"]
+    PROVIDER -->|"smtp"| SMTP{"SMTP_PASSWORD set?"}
+    SMTP -->|"yes"| SMTPX["Connect over SMTP with STARTTLS"]
+    SMTPX --> DELIVERED
+    SMTPX --> FAILED
+    SMTP -->|"no"| REPORT
+    FAILED --> REPORT

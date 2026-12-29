@@ -1,0 +1,37 @@
+graph TB
+    subgraph Internet["Public Internet"]
+        USER["Browser"]
+    end
+
+    subgraph Render["Render Platform"]
+        subgraph CDN["Global CDN"]
+            WEB["jeseci-academy-web<br/>Static Site<br/>runtime: static"]
+        end
+
+        subgraph SVC["Web Service - jeseci-academy-api"]
+            EDGE["FastAPI Edge<br/>0.0.0.0:$PORT"]
+            ENGINE["Jaclang Walker Engine<br/>127.0.0.1:8001"]
+            SUP["start_api.sh Supervisor<br/>Starts both processes"]
+        end
+
+        DB[("jeseci-academy-db<br/>Render Postgres")]
+    end
+
+    subgraph External["External Services"]
+        AURA[("Neo4j AuraDB Free")]
+        RESEND["Resend API"]
+        OPENAI["OpenAI API"]
+    end
+
+    USER -->|"HTTPS"| CDN
+    CDN --> WEB
+    WEB -->|"VITE_API_BASE_URL baked at build time"| SVC
+    USER -->|"HTTPS /walker, /health, /api"| EDGE
+    EDGE -->|"HTTP loopback proxy"| ENGINE
+    EDGE --> DB
+    ENGINE --> DB
+    ENGINE --> AURA
+    ENGINE --> RESEND
+    ENGINE --> OPENAI
+    SUP -.-> EDGE
+    SUP -.-> ENGINE

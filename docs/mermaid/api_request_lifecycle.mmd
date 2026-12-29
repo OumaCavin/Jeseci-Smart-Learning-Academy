@@ -1,0 +1,27 @@
+sequenceDiagram
+    autonumber
+    participant U as Browser
+    participant S as React SPA
+    participant E as FastAPI Edge
+    participant W as Jaclang Walker Engine
+    participant P as PostgreSQL
+    participant G as Neo4j
+    participant R as Resend API
+
+    U->>S: Submit registration form
+    S->>E: POST /walker/user_create
+    E->>E: CORS origin check
+    E->>W: Proxy request on loopback
+    W->>P: Insert user and verification token
+    P-->>W: Stored user record
+    W->>R: POST /emails over HTTPS
+    alt Provider configured
+        R-->>W: 200 accepted
+        W-->>E: success with provider resend
+        E-->>S: 200 user created
+    else Provider not configured
+        R-->>W: not attempted
+        W-->>E: failure with method unconfigured
+        E-->>S: 200 user created with delivery warning
+    end
+    S-->>U: Render confirmation and next step

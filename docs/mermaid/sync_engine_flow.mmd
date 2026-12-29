@@ -1,0 +1,30 @@
+graph LR
+    subgraph Source["Primary Store"]
+        PG[("PostgreSQL")]
+    end
+
+    subgraph Queue["Event Queue"]
+        REDIS[("Redis Database 1")]
+        OUTBOX[("Sync Event Log")]
+    end
+
+    subgraph Worker["Sync Worker"]
+        DETECT["Detect Changes"]
+        RECONCILE["Reconcile Conflicts"]
+        RESOLVE["Apply Winner"]
+        SYNC[("Graph Sync")]
+    end
+
+    subgraph Target["Target Store"]
+        NEO[("Neo4j")]
+    end
+
+    PG -->|"write and enqueue"| REDIS
+    PG --> OUTBOX
+    REDIS --> DETECT
+    OUTBOX --> DETECT
+    DETECT --> RECONCILE
+    RECONCILE --> RESOLVE
+    RESOLVE --> PG
+    RESOLVE --> SYNC
+    SYNC --> NEO

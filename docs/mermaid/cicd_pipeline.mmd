@@ -1,0 +1,30 @@
+graph LR
+    subgraph Source["Source Control"]
+        DEV["Developer"]
+        REPO["GitHub Repository<br/>OumaCavin/Jeseci-Smart-Learning-Academy"]
+        MAIN["main branch"]
+    end
+
+    subgraph Actions["GitHub Actions - CI"]
+        TRIGGER["Push or Pull Request"]
+        BACKEND["Backend Quality Gate<br/>compileall, schema, health tests"]
+        FRONTEND["Frontend Quality Gate<br/>type check, vite build"]
+        BLUEPRINT["Deployment Configuration<br/>render.yaml validation"]
+    end
+
+    subgraph Render["Render Platform"]
+        STATIC["Static Site Service<br/>autoDeployTrigger: checksPass"]
+        API["Web Service<br/>autoDeployTrigger: checksPass"]
+        DB[("Render Postgres")]
+    end
+
+    DEV -->|"commit and push"| REPO
+    REPO --> MAIN
+    MAIN --> TRIGGER
+    TRIGGER --> BACKEND
+    TRIGGER --> FRONTEND
+    BACKEND --> BLUEPRINT
+    FRONTEND --> BLUEPRINT
+    BLUEPRINT -->|"all checks pass"| STATIC
+    BLUEPRINT -->|"all checks pass"| API
+    API --> DB

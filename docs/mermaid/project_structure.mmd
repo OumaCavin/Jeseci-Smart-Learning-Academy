@@ -1,0 +1,92 @@
+graph TB
+    ROOT["Jeseci-Smart-Learning-Academy"]
+
+    subgraph FRONTEND["frontend - React TypeScript Application"]
+        FSRC["src"]
+        FCOMP["components - CodeEditor, LandingPage, GraphKnowledgeExplorer"]
+        FCTX["contexts - Auth and progress state"]
+        FSERV["services - api, adminApi, contactService, activityService"]
+        FHOOK["hooks - custom React hooks"]
+        FAPP["App.tsx - shell with defensive patterns"]
+        FPUB["public - static assets"]
+        FDIST["dist - production build output"]
+        FPKG["package.json - dependencies and scripts"]
+        FCONFIG["lib/apiConfig.ts - shared API base URL resolver"]
+    end
+
+    subgraph BACKEND["backend - Jaclang and FastAPI"]
+        BAPP["app.jac - main Jaclang application with 280 walkers"]
+        BGRAPH["graph_engine.jac - graph database operations"]
+        BMAIN["main.py - FastAPI edge, CORS, health, walker proxy"]
+        BCODE["code_execution.py - multi language execution engine"]
+        BCODESTORE["code_execution_store.py - execution data layer"]
+        BAUTH["user_auth.py - registration, login, email verification"]
+        BAGENTS["agents - tutor, path, assessment, content, analytics"]
+        BCONFIG["config - environment and logging configuration"]
+        BDATABASE["database - schema bootstrap and connection managers"]
+        BINIT["initialize_database.py - idempotent schema creation"]
+        BSETUP["setup_databases.sh - roles, schemas, permissions"]
+        BCLEAN["cleanup_databases.sh - reset script"]
+        BSCRIPTS["scripts - setup, create_super_admin, start_api, jacserve"]
+        BMIGRATIONS["migrations - numbered SQL migrations"]
+        BSYNC["sync_engine - dual write between PostgreSQL and Neo4j"]
+        BTESTS["tests - deployment health suite"]
+    end
+
+    subgraph DOCS["docs - documentation and diagrams"]
+        DSYS["SYSTEM_DOCUMENTATION.md"]
+        DARCH["architecture - overview, class and component diagrams"]
+        DDEF["architecture/FRONTEND_DEFENSIVE_PATTERNS_GUIDE.md"]
+        DMERMAID["mermaid - raw Mermaid diagram sources"]
+        DSHOTS["screenshots - captured application views"]
+        DSYNC["sync-engine.md"]
+        DONBOARD["onboarding_guide.md"]
+    end
+
+    subgraph CI["Continuous delivery"]
+        GITHUB["github/workflows/ci.yml - quality gate"]
+        RENDER["render.yaml - deployment blueprint"]
+    end
+
+    ROOT --> FRONTEND
+    ROOT --> BACKEND
+    ROOT --> DOCS
+    ROOT --> CI
+
+    FSRC --> FCOMP
+    FSRC --> FCTX
+    FSRC --> FSERV
+    FSRC --> FHOOK
+    FSRC --> FAPP
+    FSRC --> FCONFIG
+    FRONTEND --> FPUB
+    FRONTEND --> FDIST
+    FRONTEND --> FPKG
+
+    BACKEND --> BAPP
+    BACKEND --> BMAIN
+    BAPP --> BGRAPH
+    BAPP --> BAUTH
+    BAPP --> BAGENTS
+    BAPP --> BCODESTORE
+    BACKEND --> BCODE
+    BACKEND --> BCONFIG
+    BACKEND --> BDATABASE
+    BDATABASE --> BINIT
+    BDATABASE --> BSETUP
+    BDATABASE --> BCLEAN
+    BACKEND --> BSCRIPTS
+    BACKEND --> BMIGRATIONS
+    BACKEND --> BSYNC
+    BACKEND --> BTESTS
+
+    DOCS --> DSYS
+    DOCS --> DARCH
+    DOCS --> DDEF
+    DOCS --> DMERMAID
+    DOCS --> DSHOTS
+    DOCS --> DSYNC
+    DOCS --> DONBOARD
+
+    BAPP -.-> BDATABASE
+    BMAIN -.-> BAPP

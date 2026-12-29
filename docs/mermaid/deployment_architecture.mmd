@@ -1,49 +1,38 @@
 graph TB
-    subgraph Production Environment
-        subgraph Docker Network
-            Nginx[Nginx Reverse Proxy<br/>:80, :443]
-            
-            subgraph Backend Container
-                JacLang[Jaclang API<br/>backend/app.jac]
-                Python[Python Runtime<br/>backend/]
-            end
-            
-            subgraph Frontend Container
-                React[React Build<br/>frontend/]
-                Node[Node.js Build Tools]
-            end
-            
-            subgraph Database Containers
-                PostgreSQL[PostgreSQL:5432<br/>users, courses]
-                Neo4j[Neo4j:7687<br/>knowledge graph]
-                Redis[Redis:6379<br/>caching]
-            end
-            
-            subgraph Monitoring
-                Prometheus[Prometheus<br/>metrics]
-                Grafana[Grafana<br/>dashboards]
-            end
-        end
-        
-        subgraph External Services
-            OpenAI[OpenAI API<br/>AI generation]
-            GitHub[GitHub<br/>code repository]
-        end
+    subgraph Client["Client Layer"]
+        UI["React Frontend<br/>TypeScript and Tailwind CSS"]
+        Browser["Web Browser"]
     end
-    
-    Users((Users)) --> Internet --> Nginx
-    Nginx --> JacLang
-    Nginx --> React
-    JacLang --> PostgreSQL
-    JacLang --> Neo4j
-    JacLang --> Redis
-    JacLang --> OpenAI
-    Prometheus --> JacLang
-    Prometheus --> PostgreSQL
-    Prometheus --> Neo4j
-    Grafana --> Prometheus
 
-    style Nginx fill:#ff6b35,stroke:#333,stroke-width:2px
-    style JacLang fill:#6f42c1,stroke:#333,stroke-width:3px
-    style PostgreSQL fill:#0064cc,stroke:#333,stroke-width:2px
-    style Neo4j fill:#008a00,stroke:#333,stroke-width:2px
+    subgraph Public["Public API Origin"]
+        EDGE["FastAPI Edge<br/>REST surface, health, CORS"]
+        PROXY["Walker Proxy<br/>/walker route"]
+    end
+
+    subgraph Engine["Jaclang Walker Engine"]
+        WALKERS["Walker Endpoints"]
+        OSP["Object Spatial Programming Runtime"]
+    end
+
+    subgraph Data["Hybrid Data Layer"]
+        PG[("PostgreSQL<br/>Transactional data")]
+        NEO[("Neo4j<br/>Relationship graph")]
+        REDIS[("Redis<br/>Sync queue")]
+    end
+
+    subgraph Services["External Providers"]
+        RESEND["Resend<br/>Transactional email"]
+        OPENAI["OpenAI<br/>Content generation"]
+    end
+
+    Browser --> UI
+    UI --> EDGE
+    EDGE --> PROXY
+    PROXY --> WALKERS
+    EDGE --> PG
+    WALKERS --> OSP
+    OSP --> PG
+    OSP --> NEO
+    OSP --> REDIS
+    OSP --> RESEND
+    OSP --> OPENAI

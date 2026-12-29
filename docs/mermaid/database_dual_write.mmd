@@ -1,0 +1,33 @@
+graph LR
+    subgraph Request["Write Path"]
+        WALKER["Walker or REST Handler"]
+    end
+
+    subgraph Manager["Dual Write Manager"]
+        PRIMARY["Primary store decision"]
+        FALLBACK["Fallback path"]
+    end
+
+    subgraph Postgres["PostgreSQL"]
+        USERS[("users")]
+        PROGRESS[("user_progress")]
+        CONTENT[("courses, concepts, quizzes")]
+        AUDIT[("audit_log")]
+    end
+
+    subgraph Neo4j["Neo4j Graph"]
+        NODES[("User and Concept Nodes")]
+        EDGES[("Relationship Edges")]
+        PATH[("Learning Path Graph")]
+    end
+
+    WALKER --> PRIMARY
+    PRIMARY -->|"transactional data"| USERS
+    PRIMARY --> PROGRESS
+    PRIMARY --> CONTENT
+    PRIMARY --> AUDIT
+    PRIMARY -->|"relationship data"| NODES
+    PRIMARY --> EDGES
+    PRIMARY --> PATH
+    PRIMARY -.->|"graph unavailable"| FALLBACK
+    FALLBACK -->|"PostgreSQL only"| USERS

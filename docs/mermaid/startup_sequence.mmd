@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber
+    participant R as Render
+    participant S as start_api.sh
+    participant W as Walker Engine
+    participant F as FastAPI Edge
+    participant P as PostgreSQL
+
+    R->>S: Start the web service
+    S->>W: jac serve backend/app.jac
+    W->>W: Compile the Jaclang module
+    W-->>S: Listening on 127.0.0.1:8001
+    S->>F: uvicorn main:app
+    F->>P: CREATE SCHEMA IF NOT EXISTS
+    alt Database reachable
+        P-->>F: Schema and tables ready
+        F->>F: Mark service healthy
+    else Database unreachable
+        P-->>F: Connection error
+        F->>F: Retry with backoff, then report degraded
+    end
+    F-->>S: Application startup complete
+    S-->>R: Service is listening on the public port
+    R->>F: Health check GET /health
+    F-->>R: 200 with status healthy or degraded

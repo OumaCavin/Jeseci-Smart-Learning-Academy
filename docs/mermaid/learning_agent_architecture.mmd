@@ -1,0 +1,32 @@
+graph TB
+    subgraph Orchestration["Agent Orchestration"]
+        REGISTRY["Agent Registry"]
+        ORCH["Orchestrator<br/>routes a request to the right agent"]
+        BUS["Message Bus<br/>asynchronous handoff"]
+    end
+
+    subgraph Agents["Learning Agents"]
+        TUTOR["Tutor Agent<br/>guided explanations"]
+        PATHAGENT["Path Agent<br/>personalised learning path"]
+        ASSESS["Assessment Agent<br/>quizzes and feedback"]
+        CONTENTAGENT["Content Agent<br/>lesson generation"]
+        ANALYTICS["Analytics Agent<br/>progress insights"]
+    end
+
+    subgraph Context["Shared Context"]
+        USERSTATE[("User Progress State")]
+        GRAPHSTATE[("Concept Graph")]
+    end
+
+    REGISTRY --> ORCH
+    ORCH --> BUS
+    BUS --> TUTOR
+    BUS --> PATHAGENT
+    BUS --> ASSESS
+    BUS --> CONTENTAGENT
+    BUS --> ANALYTICS
+    TUTOR --> USERSTATE
+    PATHAGENT --> GRAPHSTATE
+    ASSESS --> USERSTATE
+    CONTENTAGENT --> GRAPHSTATE
+    ANALYTICS --> USERSTATE

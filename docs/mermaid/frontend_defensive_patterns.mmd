@@ -18,15 +18,15 @@ graph TB
     end
     
     subgraph "Defensive Patterns"
-        OPTIONAL[❓ Optional Chaining obj?.prop]
-        NULLISH[🛡️ Nullish Coalescing prop || fallback]
-        ARRAY_SAFE[📋 Array Safe (arr || []).map()]
+        OPTIONAL[❓ Optional Chaining with safe property access]
+        NULLISH[🛡️ Nullish Coalescing prop or fallback]
+        ARRAY_SAFE[📋 Array Safe with empty array fallback]
         TYPE_CHECK[🔒 TypeScript Type Guards]
     end
     
     subgraph "Error Scenarios"
         RACE_CONDITION[⚡ Race Condition<br/>Data not loaded yet]
-        API_WRAPPER[📦 API Wrapper Object<br/>{success: true, data: [...]}]
+        API_WRAPPER[📦 API Wrapper Object<br/>success flag with a data array]
         NULL_DATA[❌ Null/Undefined Data]
         NETWORK_ERROR[🌐 Network Failure]
     end
