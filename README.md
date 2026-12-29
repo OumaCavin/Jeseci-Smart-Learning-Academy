@@ -1,17 +1,307 @@
 # Jeseci Smart Learning Academy
 
+<div align="center">
+
 [![JAC Language](https://img.shields.io/badge/JAC-0.9.3+-6f42c1.svg)](https://github.com/Jaseci-Labs/jaseci)
-[![React](https://img.shields.io/badge/React-18+-61dafb.svg)](https://reactjs.org)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5+-3178c6.svg)](https://typescriptlang.org)
-[![Python](https://img.shields.io/badge/Python-3.12+-3776AB.svg)](https://python.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com)
+[![React](https://img.shields.io/badge/React-18.3-61dafb.svg)](https://reactjs.org)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178c6.svg)](https://typescriptlang.org)
+[![Vite](https://img.shields.io/badge/Vite-6.0-646cff.svg)](https://vite.dev)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.4-38bdf8.svg)](https://tailwindcss.com)
+
+[![Python](https://img.shields.io/badge/Python-3.12-3776ab.svg)](https://python.org)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169e1.svg)](https://www.postgresql.org)
+[![Neo4j](https://img.shields.io/badge/Neo4j-5.x-018bff.svg)](https://neo4j.com)
+[![Redis](https://img.shields.io/badge/Redis-7-d82c20.svg)](https://redis.io)
+
+[![Render](https://img.shields.io/badge/Deploy-Render-46e3a3.svg)](https://render.com)
+[![GitHub Actions](https://img.shields.io/badge/CI-GitHub_Actions-2088ff.svg)](https://github.com/features/actions)
+[![Vercel](https://img.shields.io/badge/Preview-Vercel-000000.svg)](https://vercel.com)
 [![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+</div>
+
 **Author:** Cavin Otieno  
-**Updated:** January 3, 2026  
-**Version:** 2.3.0  
-**Architecture:** Hybrid React + JAC Backend + PostgreSQL + Neo4j
+**Updated:** December 29, 2026  
+**Version:** 3.0.0  
+**Architecture:** React SPA + FastAPI edge + Jaclang walker engine + PostgreSQL + Neo4j  
+**Deployment:** Render, deployed by GitHub Actions on passing checks
 
 An intelligent learning platform featuring a robust React frontend with defensive programming patterns, a powerful JAC backend with AI-powered content generation, personalized learning paths, comprehensive progress tracking, real-time analytics dashboard, relationship management UI, AI-powered quiz generation, and a comprehensive Code Execution Engine supporting multi-language code execution, version control, testing, and debugging.
+
+---
+
+## Live Deployment
+
+The platform is deployed on [Render](https://render.com) and every deployment is
+driven by GitHub Actions. The infrastructure is declared in
+[`render.yaml`](render.yaml), so the complete production topology is reviewed
+in a pull request before it is applied.
+
+| Environment | Service | Address | Branch | Deployment trigger |
+|---|---|---|---|---|
+| Production | Static site (React SPA) | https://jeseci-academy-web.onrender.com | `main` | GitHub Actions checks pass |
+| Production | API (FastAPI edge + Jaclang engine) | https://jeseci-academy-api.onrender.com | `main` | GitHub Actions checks pass |
+| Production | PostgreSQL | Render managed instance | `main` | Attached to the API service |
+| Local | Static site | http://localhost:4173 | working tree | `pnpm exec vite preview` |
+| Local | API | http://localhost:8000 | working tree | `bash backend/scripts/start_api.sh` |
+
+The browser only ever talks to one origin. The API service runs the FastAPI
+edge and the Jaclang walker engine together, and the edge forwards the
+`/walker/*` contract to the engine on the loopback interface. That keeps the
+CORS policy simple and gives the platform a single health endpoint.
+
+### Verifying a Deployment
+
+```bash
+# The health endpoint reports the real state of every dependency.
+curl https://jeseci-academy-api.onrender.com/health
+
+# The walker contract is reachable through the same public origin.
+curl -X POST https://jeseci-academy-api.onrender.com/walker/health_check \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+---
+
+## Screenshots
+
+Every image below was captured from a running instance of the platform. The
+application was served from a production build, the backend answered with a
+live PostgreSQL database, and the run recorded no console errors and no failed
+network requests.
+
+| Landing page | Registration |
+|---|---|
+| ![Landing page](docs/screenshots/01-landing-page.png) | ![Registration form](docs/screenshots/02-register-form.png) |
+
+| Sign in | Student dashboard |
+|---|---|
+| ![Login form](docs/screenshots/03-login-form.png) | ![Student dashboard](docs/screenshots/05-student-dashboard.png) |
+
+| Learning paths | Concept topics |
+|---|---|
+| ![Learning paths](docs/screenshots/06-learning-paths.png) | ![Concept topics](docs/screenshots/07-concepts-topics.png) |
+
+| AI code assistant | Achievements |
+|---|---|
+| ![AI code assistant](docs/screenshots/08-ai-code-assistant.png) | ![Achievements](docs/screenshots/09-achievements.png) |
+
+---
+
+## Architecture
+
+### System architecture
+
+```mermaid
+graph TB
+    subgraph Client["Client Layer"]
+        BROWSER["Web Browser"]
+        SPA["React 18 + Vite Single Page Application<br/>TypeScript, Tailwind CSS, Radix UI"]
+        MONACO["Monaco Code Editor"]
+        CHARTS["Recharts Analytics Views"]
+    end
+
+    subgraph Edge["Public API Edge - FastAPI"]
+        ROUTER["Route Dispatcher"]
+        CORS["CORS Middleware<br/>allow_origins from CORS_ORIGINS"]
+        HEALTH["Health Endpoint /health"]
+        REST["REST Surface<br/>/auth, /admin, /graph, /courses"]
+        PROXY["Walker Proxy<br/>/walker/{path}"]
+    end
+
+    subgraph Engine["Jaclang Walker Engine"]
+        WALKERS["280 Walkers<br/>user_create, user_login, courses, quizzes"]
+        LIB["Jaclang Runtime<br/>Object Spatial Programming"]
+        JACFORMAT["Jaclang Format Walker"]
+    end
+
+    subgraph Data["Data Layer"]
+        PG[("PostgreSQL<br/>Schema jeseci_academy")]
+        NEO[("Neo4j Graph<br/>Concept Relationships")]
+        REDIS[("Redis<br/>Sync Engine Queue")]
+    end
+
+    subgraph Services["External Services"]
+        RESEND["Resend HTTPS API<br/>Transactional Email"]
+        OPENAI["OpenAI API<br/>Content Generation"]
+    end
+
+    BROWSER --> SPA
+    SPA --> CHARTS
+    SPA --> MONACO
+    SPA --> ROUTER
+    ROUTER --> CORS
+    CORS --> HEALTH
+    CORS --> REST
+    CORS --> PROXY
+    PROXY --> WALKERS
+    JACFORMAT --> REST
+    WALKERS --> LIB
+    REST --> PG
+    WALKERS --> PG
+    WALKERS --> NEO
+    LIB --> REDIS
+    WALKERS --> RESEND
+    WALKERS --> OPENAI
+    REST --> OPENAI
+```
+
+### Deployment topology
+
+```mermaid
+graph TB
+    subgraph Internet["Public Internet"]
+        USER["Browser"]
+    end
+
+    subgraph Render["Render Platform"]
+        subgraph CDN["Global CDN"]
+            WEB["jeseci-academy-web<br/>Static Site<br/>runtime: static"]
+        end
+
+        subgraph SVC["Web Service - jeseci-academy-api"]
+            EDGE["FastAPI Edge<br/>0.0.0.0:$PORT"]
+            ENGINE["Jaclang Walker Engine<br/>127.0.0.1:8001"]
+            SUP["start_api.sh Supervisor<br/>Starts both processes"]
+        end
+
+        DB[("jeseci-academy-db<br/>Render Postgres")]
+    end
+
+    subgraph External["External Services"]
+        AURA[("Neo4j AuraDB Free")]
+        RESEND["Resend API"]
+        OPENAI["OpenAI API"]
+    end
+
+    USER -->|"HTTPS"| CDN
+    CDN --> WEB
+    WEB -->|"VITE_API_BASE_URL baked at build time"| SVC
+    USER -->|"HTTPS /walker, /health, /api"| EDGE
+    EDGE -->|"HTTP loopback proxy"| ENGINE
+    EDGE --> DB
+    ENGINE --> DB
+    ENGINE --> AURA
+    ENGINE --> RESEND
+    ENGINE --> OPENAI
+    SUP -.-> EDGE
+    SUP -.-> ENGINE
+```
+
+### Continuous delivery
+
+```mermaid
+graph LR
+    subgraph Source["Source Control"]
+        DEV["Developer"]
+        REPO["GitHub Repository<br/>OumaCavin/Jeseci-Smart-Learning-Academy"]
+        MAIN["main branch"]
+    end
+
+    subgraph Actions["GitHub Actions - CI"]
+        TRIGGER["Push or Pull Request"]
+        BACKEND["Backend Quality Gate<br/>compileall, schema, health tests"]
+        FRONTEND["Frontend Quality Gate<br/>type check, vite build"]
+        BLUEPRINT["Deployment Configuration<br/>render.yaml validation"]
+    end
+
+    subgraph Render["Render Platform"]
+        STATIC["Static Site Service<br/>autoDeployTrigger: checksPass"]
+        API["Web Service<br/>autoDeployTrigger: checksPass"]
+        DB[("Render Postgres")]
+    end
+
+    DEV -->|"commit and push"| REPO
+    REPO --> MAIN
+    MAIN --> TRIGGER
+    TRIGGER --> BACKEND
+    TRIGGER --> FRONTEND
+    BACKEND --> BLUEPRINT
+    FRONTEND --> BLUEPRINT
+    BLUEPRINT -->|"all checks pass"| STATIC
+    BLUEPRINT -->|"all checks pass"| API
+    API --> DB
+```
+
+### Diagram source files
+
+Every diagram above also exists as a raw Mermaid file under
+[`docs/mermaid/`](docs/mermaid). Those files contain pure Mermaid syntax with
+no Markdown wrappers, no code fences, and no heading, which is what GitHub
+requires in order to render a `.mmd` file directly.
+
+| Diagram | File |
+|---|---|
+| System architecture | [system_architecture.mmd](docs/mermaid/system_architecture.mmd) |
+| Deployment topology | [deployment_topology.mmd](docs/mermaid/deployment_topology.mmd) |
+| Continuous delivery | [cicd_pipeline.mmd](docs/mermaid/cicd_pipeline.mmd) |
+| API request lifecycle | [api_request_lifecycle.mmd](docs/mermaid/api_request_lifecycle.mmd) |
+| Startup sequence | [startup_sequence.mmd](docs/mermaid/startup_sequence.mmd) |
+| Email delivery flow | [email_delivery_flow.mmd](docs/mermaid/email_delivery_flow.mmd) |
+| Database dual write | [database_dual_write.mmd](docs/mermaid/database_dual_write.mmd) |
+| Security layers | [security_layers.mmd](docs/mermaid/security_layers.mmd) |
+| Learning agents | [learning_agent_architecture.mmd](docs/mermaid/learning_agent_architecture.mmd) |
+| Sync engine flow | [sync_engine_flow.mmd](docs/mermaid/sync_engine_flow.mmd) |
+| Frontend component tree | [frontend_component_tree.mmd](docs/mermaid/frontend_component_tree.mmd) |
+| Deployment architecture | [deployment_architecture.mmd](docs/mermaid/deployment_architecture.mmd) |
+| Component diagram | [component_diagram.mmd](docs/mermaid/component_diagram.mmd) |
+| Class diagram | [class_diagram.mmd](docs/mermaid/class_diagram.mmd) |
+| Database schema | [db_schema.mmd](docs/mermaid/db_schema.mmd) |
+| Sequence diagram | [sequence_diagram.mmd](docs/mermaid/sequence_diagram.mmd) |
+| Authentication flow | [auth_flow.mmd](docs/mermaid/auth_flow.mmd) |
+| Activity diagram | [activity_diagram.mmd](docs/mermaid/activity_diagram.mmd) |
+| Multi agent system | [multi_agent_system.mmd](docs/mermaid/multi_agent_system.mmd) |
+| Frontend defensive patterns | [frontend_defensive_patterns.mmd](docs/mermaid/frontend_defensive_patterns.mmd) |
+| Project structure | [project_structure.mmd](docs/mermaid/project_structure.mmd) |
+
+---
+
+## Deployment and CI/CD
+
+### Pipeline
+
+The GitHub Actions workflow in [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
+runs three jobs on every push and pull request:
+
+| Job | What it checks |
+|---|---|
+| Backend quality gate | Compiles every source file, provisions the schema, runs the deployment health tests, and proves the API still starts when the database is unreachable |
+| Frontend quality gate | Installs the locked dependencies, runs the TypeScript type check, and produces the production bundle |
+| Deployment configuration | Validates `render.yaml` and asserts that the blueprint keeps the CI gate and the SPA rewrite in place |
+
+Both Render services use `autoDeployTrigger: checksPass`, so a deployment only
+starts once every job above reports a passing conclusion. A failing build never
+reaches production.
+
+Every third-party action is pinned to a full commit SHA, because a tag is a
+movable pointer. The workflow runs with `permissions: contents: read`, the
+least privilege any of these jobs need.
+
+### Required secrets
+
+The blueprint declares the sensitive values with `sync: false`, so Render
+prompts for them once when the blueprint is first applied.
+
+| Variable | Purpose |
+|---|---|
+| `RESEND_API_KEY` | Transactional email over HTTPS |
+| `RESEND_FROM` | Verified sender address |
+| `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | Neo4j AuraDB connection |
+| `OPENAI_API_KEY` | AI content generation, optional |
+
+### Local verification
+
+```bash
+# Start PostgreSQL and the API, then the frontend production build.
+bash backend/scripts/start_api.sh
+cd frontend && pnpm install && pnpm exec vite build && pnpm exec vite preview --port 4173
+
+# Confirm the API, the walker contract, and the health endpoint.
+curl http://localhost:8000/health
+curl -X POST http://localhost:8000/walker/health_check \
+  -H 'Content-Type: application/json' -d '{}'
+```
 
 ---
 
@@ -425,69 +715,103 @@ To create additional admin users with different roles, run the script again with
 
 ## Project Structure
 
+```mermaid
+graph TB
+    ROOT["Jeseci-Smart-Learning-Academy"]
+
+    subgraph FRONTEND["frontend - React TypeScript Application"]
+        FSRC["src"]
+        FCOMP["components - CodeEditor, LandingPage, GraphKnowledgeExplorer"]
+        FCTX["contexts - Auth and progress state"]
+        FSERV["services - api, adminApi, contactService, activityService"]
+        FHOOK["hooks - custom React hooks"]
+        FAPP["App.tsx - shell with defensive patterns"]
+        FPUB["public - static assets"]
+        FDIST["dist - production build output"]
+        FPKG["package.json - dependencies and scripts"]
+        FCONFIG["lib/apiConfig.ts - shared API base URL resolver"]
+    end
+
+    subgraph BACKEND["backend - Jaclang and FastAPI"]
+        BAPP["app.jac - main Jaclang application with 280 walkers"]
+        BGRAPH["graph_engine.jac - graph database operations"]
+        BMAIN["main.py - FastAPI edge, CORS, health, walker proxy"]
+        BCODE["code_execution.py - multi language execution engine"]
+        BCODESTORE["code_execution_store.py - execution data layer"]
+        BAUTH["user_auth.py - registration, login, email verification"]
+        BAGENTS["agents - tutor, path, assessment, content, analytics"]
+        BCONFIG["config - environment and logging configuration"]
+        BDATABASE["database - schema bootstrap and connection managers"]
+        BINIT["initialize_database.py - idempotent schema creation"]
+        BSETUP["setup_databases.sh - roles, schemas, permissions"]
+        BCLEAN["cleanup_databases.sh - reset script"]
+        BSCRIPTS["scripts - setup, create_super_admin, start_api, jacserve"]
+        BMIGRATIONS["migrations - numbered SQL migrations"]
+        BSYNC["sync_engine - dual write between PostgreSQL and Neo4j"]
+        BTESTS["tests - deployment health suite"]
+    end
+
+    subgraph DOCS["docs - documentation and diagrams"]
+        DSYS["SYSTEM_DOCUMENTATION.md"]
+        DARCH["architecture - overview, class and component diagrams"]
+        DDEF["architecture/FRONTEND_DEFENSIVE_PATTERNS_GUIDE.md"]
+        DMERMAID["mermaid - raw Mermaid diagram sources"]
+        DSHOTS["screenshots - captured application views"]
+        DSYNC["sync-engine.md"]
+        DONBOARD["onboarding_guide.md"]
+    end
+
+    subgraph CI["Continuous delivery"]
+        GITHUB["github/workflows/ci.yml - quality gate"]
+        RENDER["render.yaml - deployment blueprint"]
+    end
+
+    ROOT --> FRONTEND
+    ROOT --> BACKEND
+    ROOT --> DOCS
+    ROOT --> CI
+
+    FSRC --> FCOMP
+    FSRC --> FCTX
+    FSRC --> FSERV
+    FSRC --> FHOOK
+    FSRC --> FAPP
+    FSRC --> FCONFIG
+    FRONTEND --> FPUB
+    FRONTEND --> FDIST
+    FRONTEND --> FPKG
+
+    BACKEND --> BAPP
+    BACKEND --> BMAIN
+    BAPP --> BGRAPH
+    BAPP --> BAUTH
+    BAPP --> BAGENTS
+    BAPP --> BCODESTORE
+    BACKEND --> BCODE
+    BACKEND --> BCONFIG
+    BACKEND --> BDATABASE
+    BDATABASE --> BINIT
+    BDATABASE --> BSETUP
+    BDATABASE --> BCLEAN
+    BACKEND --> BSCRIPTS
+    BACKEND --> BMIGRATIONS
+    BACKEND --> BSYNC
+    BACKEND --> BTESTS
+
+    DOCS --> DSYS
+    DOCS --> DARCH
+    DOCS --> DDEF
+    DOCS --> DMERMAID
+    DOCS --> DSHOTS
+    DOCS --> DSYNC
+    DOCS --> DONBOARD
+
+    BAPP -.-> BDATABASE
+    BMAIN -.-> BAPP
 ```
-Jeseci-Smart-Learning-Academy/
-├── 📱 frontend/                    # React TypeScript Application
-│   ├── src/
-│   │   ├── components/             # React components (including CodeEditor.tsx)
-│   │   ├── contexts/              # React contexts (Auth, etc.)
-│   │   ├── services/              # API client & services
-│   │   ├── hooks/                 # Custom React hooks
-│   │   └── App.tsx               # Main app with defensive patterns
-│   ├── public/                    # Static assets
-│   ├── dist/                     # Build output
-│   └── package.json              # Dependencies & scripts
-│
-├── 🔧 backend/                     # JAC Language Backend
-│   ├── app.jac                   # Main JAC application entry
-│   ├── graph_engine.jac          # Graph database operations
-│   ├── code_execution.py         # Code execution engine
-│   ├── code_execution_store.py   # Code execution data layer
-│   ├── ai_service.py             # OpenAI integration service
-│   ├── user_auth.py              # User authentication logic
-│   ├── agents/                   # JAC learning agents
-│   ├── config/                   # Configuration files
-│   ├── database/                 # Database utilities & models
-│   │   ├── initialize_database.py # Database schema initialization
-│   │   ├── setup_databases.sh    # Database setup script
-│   │   └── cleanup_databases.sh  # Database cleanup script
-│   ├── scripts/                  # Backend utility scripts
-│   │   ├── setup.sh             # Environment setup script
-│   │   ├── create_super_admin.sh # Admin user creation
-│   │   ├── jacserve             # Backend server launcher
-│   │   └── ...
-│   ├── migrations/               # Database migrations
-│   ├── sync_engine/              # Sync engine modules
-│   └── tests/                    # Backend tests
-│
-├── 📚 docs/                        # Comprehensive Documentation
-│   ├── SYSTEM_DOCUMENTATION.md    # Complete system documentation
-│   ├── architecture/              # Architecture documentation
-│   │   ├── architecture_overview.md
-│   │   ├── component_diagrams.md
-│   │   ├── FRONTEND_DEFENSIVE_PATTERNS_GUIDE.md
-│   │   └── api_reference.md
-│   ├── mermaid/                   # Architecture diagrams
-│   │   ├── system_arch.mmd
-│   │   ├── frontend_defensive_patterns.mmd
-│   │   └── *.mmd
-│   ├── assets/                    # Documentation assets
-│   │   ├── browser/              # Browser automation tools
-│   │   ├── tmp/                  # Temporary files
-│   │   └── user_input_files/     # User input files for testing
-│   ├── FRONTEND_ARCHITECTURE_UPDATE.md
-│   ├── DOCUMENTATION_UPDATE_SUMMARY.md
-│   ├── sync-engine.md
-│   └── onboarding_guide.md
-│
-├── 🔧 Configuration Files
-│   ├── .gitignore                # Git ignore patterns (tracks exclusions)
-│   └── README.md               # This file
-│
-└── 🗂️ Additional Directories
-    ├── venv/                   # Python virtual environment (gitignored)
-    └── assets/                 # Project assets directory (gitignored)
-```
+
+The same diagram is available as a raw Mermaid source file in
+docs/mermaid/project_structure.mmd.
 
 ---
 
