@@ -48,6 +48,11 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# A Jaclang session file carries an anchor that no longer exists once the
+# previous process is gone. Keeping it makes every walker spawn fail with
+# "Invalid anchor id", so the session is rebuilt on start-up.
+rm -f backend/app.session* backend/app.jir
+
 # The walker engine compiles the Jaclang module during start-up, so the first
 # requests are only served once the engine reports that it is ready.
 jac serve backend/app.jac --port "${JAC_API_PORT}" &

@@ -931,3 +931,7 @@ tmp/
 # Force ignore even if already tracked (use -f to override)
 # These will be removed from git tracking on next commit
 # DO NOT remove these lines - they prevent accidental re-commit
+
+# Jaclang runtime session artefacts
+backend/app.session.users.json
+backend/app.session.db

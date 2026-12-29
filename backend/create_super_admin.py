@@ -62,7 +62,12 @@ def create_super_admin(username: str, email: str, password: str,
             first_name=first_name,
             last_name=last_name,
             is_admin=True,
-            admin_role=AdminRole.SUPER_ADMIN
+            admin_role=AdminRole.SUPER_ADMIN,
+            # The bootstrap administrator cannot receive a verification email,
+            # because the mail provider is usually not configured yet. Without
+            # this flag the account is created unverified and the login is
+            # refused with EMAIL_NOT_VERIFIED.
+            skip_verification=True
         )
         
         if result["success"]:
