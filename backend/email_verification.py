@@ -35,6 +35,22 @@ FROM_EMAIL = os.getenv("SMTP_FROM", os.getenv("FROM_EMAIL", "noreply@jeseci.com"
 EMAIL_PASSWORD = os.getenv("SMTP_PASSWORD", os.getenv("EMAIL_PASSWORD", ""))
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000")
 
+# Transactional email provider.
+#
+# The deployment platforms used by this project block outbound SMTP traffic on
+# the free tier: Render blocks ports 25, 465 and 587 for free web services, and
+# Railway restricts SMTP to the Pro plan. An HTTPS transactional API is used by
+# default so that verification mail is deliverable on every plan.
+EMAIL_PROVIDER = os.getenv("EMAIL_PROVIDER", "resend").strip().lower()
+RESEND_API_KEY = os.getenv("RESEND_API_KEY", "").strip()
+RESEND_API_URL = os.getenv("RESEND_API_URL", "https://api.resend.com/emails").strip()
+RESEND_FROM = os.getenv("RESEND_FROM", FROM_EMAIL).strip()
+
+# When the provider is not configured the verification link is written to the
+# log so a developer can still complete the flow by hand. The API reports the
+# outcome honestly instead of claiming that a message was delivered.
+LOG_VERIFICATION_LINKS = os.getenv("LOG_VERIFICATION_LINKS", "true").strip().lower() in ("1", "true", "yes")
+
 # Token configuration
 VERIFICATION_TOKEN_EXPIRE_HOURS = int(os.getenv("VERIFICATION_TOKEN_EXPIRE_HOURS", 24))
 
@@ -195,9 +211,16 @@ async def _send_email_async(email: str, subject: str, content: dict) -> dict:
         raise ImportError("aiosmtplib is not installed. Install with: pip install aiosmtplib")
     
     if not EMAIL_PASSWORD:
-        logger.info(f"Email credentials not configured - email would be sent to: {email}")
-        return {"success": True}
-    
+        logger.error(
+            "SMTP credentials are not configured. Set EMAIL_PROVIDER=resend with "
+            "RESEND_API_KEY, or provide SMTP_PASSWORD to send over SMTP."
+        )
+        return {
+            "success": False,
+            "error": "SMTP credentials are not configured",
+            "provider": "smtp",
+        }
+
     try:
         # Create email message
         msg = EmailMessage()
@@ -251,9 +274,16 @@ def _send_email_sync(email: str, subject: str, content: dict) -> dict:
         dict with 'success' key
     """
     if not EMAIL_PASSWORD:
-        logger.info(f"Email credentials not configured - email would be sent to: {email}")
-        return {"success": True}
-    
+        logger.error(
+            "SMTP credentials are not configured. Set EMAIL_PROVIDER=resend with "
+            "RESEND_API_KEY, or provide SMTP_PASSWORD to send over SMTP."
+        )
+        return {
+            "success": False,
+            "error": "SMTP credentials are not configured",
+            "provider": "smtp",
+        }
+
     try:
         # Create email message
         msg = MIMEMultipart('alternative')
@@ -309,22 +339,36 @@ async def send_verification_email(email: str, username: str, verification_token:
         # Create email content
         content = _create_email_message(email, username, subject, verification_link)
         
-        # Check if credentials are configured
-        if not EMAIL_PASSWORD:
-            logger.info(f"Verification email for {email}:")
-            logger.info(f"Verification link: {verification_link}")
-            return {"success": True, "method": "console"}
-        
+        # Check whether the configured provider has its credentials
+        if not _provider_is_configured():
+            logger.warning(
+                f"Verification email for {email} was not delivered because the "
+                f"'{EMAIL_PROVIDER}' provider is not configured."
+            )
+            if LOG_VERIFICATION_LINKS:
+                logger.info(f"Verification email for {email}:")
+                logger.info(f"Verification link: {verification_link}")
+            return {
+                "success": False,
+                "method": "unconfigured",
+                "error": (
+                    f"The email provider '{EMAIL_PROVIDER}' is not configured, "
+                    "so the verification email was not sent."
+                ),
+                "verification_link": verification_link if LOG_VERIFICATION_LINKS else None,
+            }
+
         # Send email
-        if HAS_AIOSMTPLIB:
-            result = await _send_email_async(email, subject, content)
-        else:
-            result = _send_email_sync(email, subject, content)
-        
+        result = await _dispatch_email(email, subject, content)
+
         if result.get("success"):
-            return {"success": True, "method": "email"}
+            return {"success": True, "method": EMAIL_PROVIDER}
         else:
-            return {"success": False, "error": result.get("error", "Unknown error")}
+            return {
+                "success": False,
+                "method": EMAIL_PROVIDER,
+                "error": result.get("error", "Unknown error"),
+            }
         
     except Exception as error:
         logger.error(f"Failed to send verification email to {email}: {error}")
@@ -348,25 +392,137 @@ async def send_welcome_email(email: str, username: str) -> dict:
         # Create email content (no verification link for welcome email)
         content = _create_email_message(email, username, subject, verification_link=None)
         
-        # Check if credentials are configured
-        if not EMAIL_PASSWORD:
-            logger.info(f"Welcome email for {username} ({email}) - would be sent")
-            return {"success": True, "method": "console"}
-        
+        # Check whether the configured provider has its credentials
+        if not _provider_is_configured():
+            logger.warning(
+                f"Welcome email for {username} ({email}) was not delivered because "
+                f"the '{EMAIL_PROVIDER}' provider is not configured."
+            )
+            return {
+                "success": False,
+                "method": "unconfigured",
+                "error": (
+                    f"The email provider '{EMAIL_PROVIDER}' is not configured, "
+                    "so the welcome email was not sent."
+                ),
+            }
+
         # Send email
-        if HAS_AIOSMTPLIB:
-            result = await _send_email_async(email, subject, content)
-        else:
-            result = _send_email_sync(email, subject, content)
-        
+        result = await _dispatch_email(email, subject, content)
+
         if result.get("success"):
-            return {"success": True, "method": "email"}
+            return {"success": True, "method": EMAIL_PROVIDER}
         else:
-            return {"success": False, "error": result.get("error", "Unknown error")}
+            return {
+                "success": False,
+                "method": EMAIL_PROVIDER,
+                "error": result.get("error", "Unknown error"),
+            }
         
     except Exception as error:
         logger.error(f"Failed to send welcome email to {email}: {error}")
         return {"success": False, "error": str(error)}
+
+
+async def _send_email_via_resend(email: str, subject: str, content: dict) -> dict:
+    """
+    Send a transactional email through the Resend HTTPS API.
+
+    HTTPS is used instead of SMTP because the deployment platforms used by this
+    project block outbound SMTP traffic on their free tiers.
+
+    Args:
+        email: Recipient email address
+        subject: Email subject
+        content: dict with 'plain' and 'html' content
+
+    Returns:
+        dict with 'success' key
+    """
+    if not RESEND_API_KEY:
+        logger.error(
+            "RESEND_API_KEY is not configured. Add the key to the deployment "
+            "environment to deliver verification emails."
+        )
+        return {
+            "success": False,
+            "error": "RESEND_API_KEY is not configured",
+            "provider": "resend",
+        }
+
+    payload = {
+        "from": RESEND_FROM,
+        "to": [email],
+        "subject": subject,
+        "text": content["plain"],
+        "html": content["html"],
+    }
+
+    try:
+        import httpx
+
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(
+                RESEND_API_URL,
+                json=payload,
+                headers={
+                    "Authorization": f"Bearer {RESEND_API_KEY}",
+                    "Content-Type": "application/json",
+                },
+            )
+
+        if response.status_code >= 400:
+            logger.error(
+                f"Email provider rejected the message for {email}: "
+                f"HTTP {response.status_code} {response.text[:300]}"
+            )
+            return {
+                "success": False,
+                "error": f"Email provider returned HTTP {response.status_code}",
+                "provider": "resend",
+            }
+
+        logger.info(f"Email sent successfully to {email} via {EMAIL_PROVIDER}")
+        return {"success": True, "provider": "resend"}
+    except Exception as error:
+        logger.error(f"Failed to send email to {email}: {error}")
+        return {"success": False, "error": str(error), "provider": "resend"}
+
+
+async def _dispatch_email(email: str, subject: str, content: dict) -> dict:
+    """
+    Send an email using the configured provider.
+
+    Args:
+        email: Recipient email address
+        subject: Email subject
+        content: dict with 'plain' and 'html' content
+
+    Returns:
+        dict with 'success' key
+    """
+    if EMAIL_PROVIDER == "resend":
+        return await _send_email_via_resend(email, subject, content)
+
+    if EMAIL_PROVIDER == "smtp":
+        if HAS_AIOSMTPLIB:
+            return await _send_email_async(email, subject, content)
+        return _send_email_sync(email, subject, content)
+
+    return {
+        "success": False,
+        "error": f"Unknown email provider: {EMAIL_PROVIDER}",
+        "provider": EMAIL_PROVIDER,
+    }
+
+
+def _provider_is_configured() -> bool:
+    """Report whether the configured email provider has its credentials."""
+    if EMAIL_PROVIDER == "resend":
+        return bool(RESEND_API_KEY)
+    if EMAIL_PROVIDER == "smtp":
+        return bool(EMAIL_PASSWORD)
+    return False
 
 
 # Synchronous wrapper functions for Jaclang compatibility
