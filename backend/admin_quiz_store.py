@@ -4,6 +4,7 @@
 import os
 import threading
 import datetime
+import uuid
 import logging
 from typing import Optional, Dict, Any, List
 
@@ -261,19 +262,23 @@ def record_quiz_attempt(quiz_id, user_id, score, total_questions, correct_answer
     # Insert attempt
     insert_query = """
     INSERT INTO jeseci_academy.quiz_attempts 
-    (user_id, quiz_id, score, total_questions, correct_answers, time_taken_seconds, is_passed, started_at, completed_at)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, NOW(), NOW())
+    (attempt_id, user_id, quiz_id, score, total_questions, correct_answers, time_taken_seconds, is_passed, started_at, completed_at)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW(), NOW())
+    RETURNING attempt_id
     """
+    
+    # The column of the attempt has no default, so the identifier is built here.
+    attempt_id = "attempt_" + uuid.uuid4().hex[:12]
     
     try:
         result = pg_manager.execute_query(insert_query, 
-            (user_id, quiz_id, score, total_questions, correct_answers, time_taken_seconds, is_passed), fetch=False)
+            (attempt_id, user_id, quiz_id, score, total_questions, correct_answers, time_taken_seconds, is_passed), fetch=False)
     except Exception as e:
         logger.error(f"Error recording quiz attempt: {e}")
         return {"success": False, "error": f"Database error: {str(e)}"}
     
     if result or result is not None:
-        return {"success": True, "attempt_id": quiz_id, "is_passed": is_passed}
+        return {"success": True, "attempt_id": attempt_id, "is_passed": is_passed}
     
     return {"success": False, "error": "Failed to record attempt"}
 
