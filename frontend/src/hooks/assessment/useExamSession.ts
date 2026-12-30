@@ -42,6 +42,7 @@ export interface ExamSessionData {
     focusLossCount: number;
     suspiciousActivity: boolean;
   };
+  feedback?: ExamResult;
 }
 
 export interface ExamResult {

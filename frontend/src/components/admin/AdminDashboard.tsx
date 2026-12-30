@@ -116,7 +116,7 @@ const getActivityIcon = (category: string): string => {
 };
 
 const AdminDashboard: React.FC<AdminDashboardProps> = ({ activeSection, onNavigate }) => {
-  const { adminUser, isAuthenticated } = useAdmin();
+  const { adminUser, isAdminAuthenticated: isAuthenticated } = useAdmin();
   const [dateRange, setDateRange] = useState<'day' | 'week' | 'month'>('week');
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [recentActivities, setRecentActivities] = useState<RecentAdminActivity[]>([]);

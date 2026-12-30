@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import { useSkillGraph, SkillNode } from '../../hooks/ai/useSkillGraph';
+import { useSkillGraph } from '../../../hooks/ai/useSkillGraph';
+import { SkillNode } from '../../../contexts/AILearningContext';
 import './KnowledgeGraph.css';
 
 export interface KnowledgeGraphProps {
@@ -199,8 +200,9 @@ export function KnowledgeGraph({
             <select
               value={activeStatus || ''}
               onChange={(e) => {
-                setActiveStatus(e.target.value || null);
-                filterByStatus(e.target.value || null);
+                const status = (e.target.value || null) as SkillNode['status'] | null;
+                setActiveStatus(status);
+                filterByStatus(status);
               }}
             >
               <option value="">All Status</option>

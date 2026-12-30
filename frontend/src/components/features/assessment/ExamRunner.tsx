@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useExamSession, ExamQuestion } from '../../hooks/assessment/useExamSession';
+import { useExamSession, ExamQuestion, ExamResult } from '../../../hooks/assessment/useExamSession';
 import './ExamRunner.css';
 
 export interface ExamRunnerProps {
   assessmentId: string;
-  onComplete?: (result: Awaited<ReturnType<typeof useExamSession>['finishExam']>) => void;
+  onComplete?: (result: ExamResult) => void;
   onExit?: () => void;
   showExitButton?: boolean;
 }

@@ -74,9 +74,14 @@ export const AdminAuditLogs: React.FC = () => {
       ]);
       
       // Get the actual data from the response
-      const stats = statsData.data || statsData;
-      const logsResult = logsData.data || logsData;
-      const logsArray = logsResult.logs || logsResult || [];
+      const stats = statsData.data || {
+        totalLogs: 0,
+        logsByAction: {},
+        logsByUser: {},
+        logsByTable: {},
+        recentActions: []
+      };
+      const logsArray = Array.isArray(logsData.data) ? logsData.data : [];
       
       // Calculate date-based stats
       const now = new Date();
@@ -107,11 +112,11 @@ export const AdminAuditLogs: React.FC = () => {
         entriesToday,
         entriesThisWeek,
         failuresToday,
-        topActions: Object.entries(stats.logsByAction || stats.logsByLevel || {}).map(([action, count]) => ({ 
+        topActions: Object.entries(stats.logsByAction || {}).map(([action, count]) => ({ 
           action, 
           count: count as number 
         })),
-        topUsers: Object.entries(stats.logsByUser || stats.logsBySource || {}).map(([username, count]) => ({ 
+        topUsers: Object.entries(stats.logsByUser || {}).map(([username, count]) => ({ 
           username, 
           count: count as number 
         }))

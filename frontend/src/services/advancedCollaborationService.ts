@@ -1724,22 +1724,33 @@ class AdvancedCollaborationService {
 
   async getAuditLogStats(): Promise<ApiResponse<{
     totalLogs: number;
-    logsByLevel: Record<string, number>;
-    logsBySource: Record<string, number>;
-    recentErrors: Array<{ timestamp: string; level: string; message: string }>;
+    logsByAction: Record<string, number>;
+    logsByUser: Record<string, number>;
+    logsByTable: Record<string, number>;
+    recentActions: Array<{ timestamp: string; level: string; message: string }>;
   }>> {
     try {
-      const response = await apiService.post('/walker/admin_audit_log_stats', {});
-      return response;
+      const response = await apiService.post<any>('/walker/admin_audit_log_stats', {});
+      return {
+        success: response?.success !== false,
+        data: {
+          totalLogs: response?.totalLogs ?? 0,
+          logsByAction: response?.logsByAction ?? {},
+          logsByUser: response?.logsByUser ?? {},
+          logsByTable: response?.logsByTable ?? {},
+          recentActions: response?.recentActions ?? []
+        }
+      };
     } catch (error) {
       console.error('Error fetching audit log stats:', error);
       return {
         success: true,
         data: {
           totalLogs: 0,
-          logsByLevel: {},
-          logsBySource: {},
-          recentErrors: []
+          logsByAction: {},
+          logsByUser: {},
+          logsByTable: {},
+          recentActions: []
         }
       };
     }
@@ -1761,14 +1772,15 @@ class AdvancedCollaborationService {
     context: Record<string, unknown>;
   }>>> {
     try {
-      const response = await apiService.post('/walker/admin_audit_logs', {
+      const response = await apiService.post<any>('/walker/admin_audit_logs', {
         action_type: params.level || '',
         date_from: params.startDate || '',
         date_to: params.endDate || '',
         limit: params.limit || 100,
         offset: ((params.page || 1) - 1) * (params.limit || 100)
       });
-      return response;
+      const logs = Array.isArray(response) ? response : (response?.logs ?? []);
+      return { success: response?.success !== false, data: logs };
     } catch (error) {
       console.error('Error fetching audit logs:', error);
       return { success: false, error: 'Failed to fetch audit logs', data: [] };

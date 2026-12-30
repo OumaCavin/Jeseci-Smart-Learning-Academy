@@ -19,9 +19,11 @@ import {
   Zap,
   Server,
   Folder,
-  FileText
+  FileText,
+  Download
 } from 'lucide-react';
 import advancedCollaborationService from '../../services/advancedCollaborationService';
+import adminApiService from '../../services/adminApi';
 
 interface CacheStats {
   totalSize: string;
@@ -58,6 +60,8 @@ export const AdminCacheManagement: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [clearMessage, setClearMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
+  const [exportMessage, setExportMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const loadCacheStats = useCallback(async () => {
     try {

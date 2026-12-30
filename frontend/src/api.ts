@@ -82,7 +82,8 @@ export interface Concept {
 export interface PlatformStats {
   total_users: number;
   total_courses: number;
-  total_lessons: number;
+  total_concepts: number;
+  total_learning_paths: number;
   active_learners_today: number;
 }
 
@@ -160,6 +161,7 @@ export interface CodeSnippetRequest {
 export interface CodeExecutionResponse {
   success: boolean;
   output?: string;
+  stdout?: string;
   error?: string;
   execution_time?: number;
   memory_used?: number;
@@ -738,9 +740,27 @@ class ApiService {
 
   // Platform Stats
   async getPlatformStats(): Promise<PlatformStatsResponse> {
-    return this.makeRequest('/walker/platform_stats', {
-      method: 'GET',
+    // The walker engine only reports a walker for a request that carries a
+    // body, so the read is posted with an empty payload.
+    const response = await this.makeRequest<any>('/walker/platform_stats', {
+      method: 'POST',
+      body: JSON.stringify({}),
     });
+
+    // The shared extractor hands back the report body when the report holds a
+    // single object, so the payload is accepted in either shape.
+    const stats = response?.stats ?? response;
+
+    return {
+      success: response?.success !== false,
+      stats: {
+        total_users: stats?.total_users ?? 0,
+        active_learners_today: stats?.active_learners_today ?? 0,
+        total_concepts: stats?.total_concepts ?? 0,
+        total_courses: stats?.total_courses ?? 0,
+        total_learning_paths: stats?.total_learning_paths ?? 0,
+      },
+    };
   }
 
   // Testimonials

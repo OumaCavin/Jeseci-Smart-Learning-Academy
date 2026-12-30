@@ -168,6 +168,9 @@ export interface Quiz {
   id: string;
   title: string;
   description: string;
+  questions?: QuizQuestion[];
+  difficulty?: string;
+  estimated_time?: number;
   concept_id?: string;
   lesson_id?: string;
   passing_score: number;

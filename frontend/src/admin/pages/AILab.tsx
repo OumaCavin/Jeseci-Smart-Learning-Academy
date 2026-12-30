@@ -46,7 +46,7 @@ const AILab: React.FC<AILabProps> = ({ activeSection }) => {
       const [domainsResponse, statsResponse, contentResponse] = await Promise.all([
         adminApi.getDomains(),
         adminApi.getAIUsageStats().catch(() => ({ success: true, stats: null })),
-        adminApi.generateAIContent({ concept_name: 'all' }).catch(() => ({ success: true, content: [] })),
+        adminApi.getAIContent().catch(() => ({ success: true, content: [] })),
       ]);
 
       if (domainsResponse.success) {

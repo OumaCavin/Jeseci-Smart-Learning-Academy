@@ -123,6 +123,8 @@ export interface AdminQuiz {
   difficulty: string;
   questions_count: number;
   created_at: string;
+  deleted_by?: string;
+  deleted_at?: string;
 }
 
 export interface AdminQuizQuestion {
@@ -154,6 +156,8 @@ export interface AIGeneratedContentAdmin {
   related_concepts: string[];
   generated_at: string;
   generated_by: string;
+  deleted_by?: string;
+  deleted_at?: string;
 }
 
 export interface AIUsageStats {
