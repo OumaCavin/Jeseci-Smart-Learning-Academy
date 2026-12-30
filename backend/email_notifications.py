@@ -231,3 +231,23 @@ This is an automated confirmation. Please do not reply to this email.
     except Exception as error:
         logger.error(f"Confirmation email error: {error}")
         return {"success": False, "error": str(error)}
+
+
+# ==============================================================================
+# SYNCHRONOUS WRAPPERS
+# ==============================================================================
+# The walkers call these functions synchronously, so the asynchronous
+# implementations are run to completion here.
+
+def send_contact_notification_sync(contact_data: dict) -> dict:
+    """Send the notification email for a contact message"""
+    import asyncio
+
+    return asyncio.run(send_contact_notification(contact_data))
+
+
+def send_confirmation_email_sync(contact_data: dict) -> dict:
+    """Send the confirmation email for a contact message"""
+    import asyncio
+
+    return asyncio.run(send_confirmation_email(contact_data))

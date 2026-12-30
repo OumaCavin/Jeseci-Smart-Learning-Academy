@@ -5,6 +5,10 @@ Connects the fixed PostgresManager and Neo4jManager to the rest of the app.
 import os
 import sys
 import logging
+import uuid
+from typing import Any, Dict
+
+from psycopg2 import extras
 
 # Ensure backend directory is in path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -123,6 +127,185 @@ def get_db_connection():
 def get_dual_write_manager():
     return dual_write_manager
 
+
+
+
+def store_contact_message(contact_data: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Store a contact form message.
+
+    The message is kept in the contact messages table so that the
+    administrators can read and answer it.
+    """
+    if not contact_data:
+        return {"success": False, "error": "Contact data is required"}
+
+    if not contact_data.get("email"):
+        return {"success": False, "error": "An email address is required"}
+
+    if not contact_data.get("message"):
+        return {"success": False, "error": "A message is required"}
+
+    message_id = contact_data.get("message_id") or (
+        "contact_" + str(uuid.uuid4().hex[:12])
+    )
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.contact_messages
+            (message_id, name, email, phone, subject, message, contact_reason,
+             status, ip_address, user_agent, created_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+            RETURNING message_id, created_at
+        """, (
+            message_id,
+            contact_data.get("name"),
+            contact_data.get("email"),
+            contact_data.get("phone") or None,
+            contact_data.get("subject"),
+            contact_data.get("message"),
+            contact_data.get("contact_reason") or "general",
+            contact_data.get("status") or "pending",
+            contact_data.get("ip_address"),
+            contact_data.get("user_agent"),
+        ))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "message_id": created["message_id"],
+            "created_at": created["created_at"],
+            "message": "Contact message stored successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error storing contact message: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+def get_contact_messages(options: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    Return the contact form messages for the administrators.
+
+    The options carry the number of rows to return and the status to filter
+    on. The status "all" returns every message regardless of its state.
+    """
+    if not isinstance(options, dict):
+        options = {}
+
+    try:
+        limit = int(options.get("limit") or 50)
+    except (TypeError, ValueError):
+        limit = 50
+
+    if limit < 1:
+        limit = 1
+    if limit > 500:
+        limit = 500
+
+    status = options.get("status") or "all"
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        if status and status.lower() != "all":
+            cursor.execute(f"""
+                SELECT id, message_id, name, email, phone, subject, message,
+                       contact_reason, status, is_read, read_at, responded_at,
+                       responded_by, created_at, updated_at
+                FROM {DB_SCHEMA}.contact_messages
+                WHERE status = %s
+                ORDER BY created_at DESC
+                LIMIT %s
+            """, (status, limit))
+        else:
+            cursor.execute(f"""
+                SELECT id, message_id, name, email, phone, subject, message,
+                       contact_reason, status, is_read, read_at, responded_at,
+                       responded_by, created_at, updated_at
+                FROM {DB_SCHEMA}.contact_messages
+                ORDER BY created_at DESC
+                LIMIT %s
+            """, (limit,))
+
+        messages = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total FROM {DB_SCHEMA}.contact_messages
+        """)
+        total = cursor.fetchone()["total"]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS unread FROM {DB_SCHEMA}.contact_messages
+            WHERE is_read = FALSE
+        """)
+        unread_count = cursor.fetchone()["unread"]
+
+        return {
+            "success": True,
+            "messages": messages,
+            "total": total,
+            "unread_count": unread_count,
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error retrieving contact messages: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def mark_contact_as_read(message_id: str) -> Dict[str, Any]:
+    """
+    Mark a contact form message as read.
+
+    The message that was read is returned so that the caller can show the
+    updated state without reading the message again.
+    """
+    if not message_id or not str(message_id).strip():
+        return {"success": False, "error": "message_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            UPDATE {DB_SCHEMA}.contact_messages
+            SET is_read = TRUE,
+                read_at = CURRENT_TIMESTAMP,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE message_id = %s
+            RETURNING message_id, is_read, read_at, status
+        """, (message_id,))
+        updated = cursor.fetchone()
+
+        if updated is None:
+            conn.rollback()
+            return {"success": False, "error": "Contact message not found"}
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "message_id": updated["message_id"],
+            "is_read": updated["is_read"],
+            "read_at": updated["read_at"],
+            "status": updated["status"],
+            "message": "Message marked as read",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error marking contact message as read: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
 
 def test_all_connections() -> dict:
     """
