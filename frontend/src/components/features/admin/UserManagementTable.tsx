@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { useAdmin, SystemUser, BulkUserAction } from '../../contexts/AdminContext';
+import { useAdmin, SystemUser, BulkUserAction } from '../../../contexts/AdminContext';
 import './UserManagementTable.css';
 
 interface UserManagementTableProps {

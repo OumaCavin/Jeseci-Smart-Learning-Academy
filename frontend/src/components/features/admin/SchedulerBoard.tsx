@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { useScheduler, ScheduledTask, TaskExecutionLog } from '../../contexts/SchedulerContext';
+import { useScheduler, ScheduledTask, TaskExecutionLog } from '../../../contexts/SchedulerContext';
 import './SchedulerBoard.css';
 
 interface SchedulerBoardProps {

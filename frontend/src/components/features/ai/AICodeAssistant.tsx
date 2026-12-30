@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { useCodeAnalysis, AIAnalysisSuggestion } from '../../hooks/ai/useCodeAnalysis';
-import { apiService, AIChatResponse } from '../../services/api';
+import { useCodeAnalysis, AIAnalysisSuggestion } from '../../../hooks/ai/useCodeAnalysis';
+import { apiService, AIChatResponse } from '../../../services/api';
 import './AICodeAssistant.css';
 
 export interface AICodeAssistantProps {

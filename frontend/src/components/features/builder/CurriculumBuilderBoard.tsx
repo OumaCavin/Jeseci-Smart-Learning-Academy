@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { useCourseBuilder, CourseModuleData, ResourceData } from '../../hooks/content/useCourseBuilder';
+import { useCourseBuilder, CourseModuleData, ResourceData } from '../../../hooks/content/useCourseBuilder';
 import './CurriculumBuilder.css';
 
 export interface CurriculumBuilderBoardProps {

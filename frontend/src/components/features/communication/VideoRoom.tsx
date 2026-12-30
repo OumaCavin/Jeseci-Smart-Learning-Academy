@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { useWebRTC } from '../../hooks/communication/useWebRTC';
+import { useWebRTC } from '../../../hooks/communication/useWebRTC';
 import './VideoRoom.css';
 
 export interface VideoRoomProps {
