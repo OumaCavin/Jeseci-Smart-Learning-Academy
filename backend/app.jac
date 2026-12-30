@@ -2489,9 +2489,11 @@ walker contact_submit {
     can contact_submit with entry {
         import datetime;
         import os;
+        import uuid;
 
-        # Generate unique message ID
-        message_id = "contact_" + str(int(datetime.datetime.now().timestamp()));
+        # Generate a unique message ID. The timestamp alone collides when two
+        # messages arrive in the same second.
+        message_id = "contact_" + str(uuid.uuid4().hex[:12]);
         timestamp = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ");
 
         # Validate input data
@@ -2740,13 +2742,11 @@ walker get_notifications {
         }
 
         result = notification_module.get_notifications(
-            {
-                "user_id": self.user_id,
-                "limit": self.limit,
-                "offset": self.offset,
-                "filter_type": self.filter_type if self.filter_type else None,
-                "unread_only": self.unread_only
-            }
+            user_id=self.user_id,
+            limit=self.limit,
+            offset=self.offset,
+            filter_type=self.filter_type if self.filter_type else None,
+            unread_only=self.unread_only
         );
 
         if result['success'] {
@@ -2962,7 +2962,7 @@ def create_user_notification(
     result = notification_module.create_notification(
         user_id, notification_type, title, message, link, metadata
     );
-    report result ;
+    return result;
 }
 
 # Email Notification Functions
@@ -2970,13 +2970,13 @@ def create_user_notification(
 def send_contact_notification(
     contact_data: dict
 ) -> dict {
-    result = email_module.send_contact_notification(contact_data);
-    report result ;
+    result = email_module.send_contact_notification_sync(contact_data);
+    return result;
 }
 
 def send_confirmation_email(contact_data: dict) -> dict {
-    result = email_module.send_confirmation_email(contact_data);
-    report result ;
+    result = email_module.send_confirmation_email_sync(contact_data);
+    return result;
 }
 
 # Async email wrapper functions for auth walkers
@@ -2987,12 +2987,12 @@ def send_verification_email(
     result = email_verification_module.send_verification_email_sync(
         email, username, verification_token
     );
-    report result ;
+    return result;
 }
 
 def send_welcome_email(email: str, username: str) -> dict {
     result = email_verification_module.send_welcome_email_sync(email, username);
-    report result ;
+    return result;
 }
 
 # ==============================================================================
@@ -3039,7 +3039,7 @@ walker log_activity {
                 self.activity_type,
                 self.title,
                 self.description if self.description else None,
-                self.meta_data if self.meta_data else {},
+                self.metadata if self.metadata else {},
                 self.xp_earned if self.xp_earned > 0 else None
             );
 
@@ -3203,12 +3203,12 @@ def log_lesson_completed(
     result = activity_module.log_lesson_completed(
         user_id, lesson_name, lesson_id, course_name, course_id
     );
-    report result ;
+    return result;
 }
 
 def log_course_started(user_id: str, course_name: str, course_id: str) -> dict {
     result = activity_module.log_course_started(user_id, course_name, course_id);
-    report result ;
+    return result;
 }
 
 def log_quiz_passed(
@@ -3217,7 +3217,7 @@ def log_quiz_passed(
     result = activity_module.log_quiz_passed(
         user_id, quiz_name, quiz_id, score, passing_score
     );
-    report result ;
+    return result;
 }
 
 def log_achievement_earned(
@@ -3226,12 +3226,12 @@ def log_achievement_earned(
     result = activity_module.log_achievement_earned(
         user_id, achievement_name, achievement_id, badge_icon
     );
-    report result ;
+    return result;
 }
 
 def log_user_login(user_id: str) -> dict {
     result = activity_module.log_login(user_id);
-    report result ;
+    return result;
 }
 
 def log_content_viewed(
@@ -3240,7 +3240,7 @@ def log_content_viewed(
     result = activity_module.log_content_viewed(
         user_id, content_name, content_id, content_type
     );
-    report result ;
+    return result;
 }
 
 walker user_register {
@@ -8224,7 +8224,7 @@ walker update_preferences {
             language=self.language
         );
 
-        if not result.success {
+        if not result.get("success") {
             report result ;
             return;
         }
@@ -8541,65 +8541,9 @@ walker notification_preferences {
 # ==============================================================================
 # Admin Fix Walkers - Missing/Mismatched Walkers
 # ==============================================================================
-walker admin_content_course_create {
-    has title: str = "";
-    has description: str = "";
-    has modules: list = [];
-    has difficulty: str = "beginner";
-    has is_published: bool = False;
 
-    can admin_content_course_create with entry {
-        import admin_content_store as admin_content_module;
 
-        user_id = request_context_module.get_user_id();
-        if not user_id {
-            report {"success": False, "error": "Authentication required"} ;
-            return;
-        }
 
-        result = admin_content_module.create_course(
-            admin_id=user_id,
-            title=self.title,
-            description=self.description,
-            modules=self.modules,
-            difficulty=self.difficulty,
-            is_published=self.is_published
-        );
-
-        report result ;
-    }
-}
-
-walker admin_content_concept_create {
-    has title: str = "";
-    has body: str = "";
-    has parent_course_id: str = "";
-    has domain: str = "general";
-    has difficulty: str = "beginner";
-    has is_published: bool = False;
-
-    can admin_content_concept_create with entry {
-        import admin_content_store as admin_content_module;
-
-        user_id = request_context_module.get_user_id();
-        if not user_id {
-            report {"success": False, "error": "Authentication required"} ;
-            return;
-        }
-
-        result = admin_content_module.create_concept(
-            admin_id=user_id,
-            title=self.title,
-            body=self.body,
-            parent_course_id=self.parent_course_id,
-            domain=self.domain,
-            difficulty=self.difficulty,
-            is_published=self.is_published
-        );
-
-        report result ;
-    }
-}
 
 walker admin_audit_logs {
     has user_id: str = "";
@@ -9965,9 +9909,416 @@ walker debug_step {
     }
 }
 
+# ==============================================================================
+# STUDY GROUP COLLABORATION WALKERS
+# ==============================================================================
+walker study_group_event_join {
+    has group_id: str = "";
+    has event_id: str = "";
 
+    can study_group_event_join with entry {
+        import study_group_gap_store as study_group_module;
 
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
 
+        result = study_group_module.join_study_group_event(
+            user_id=user_id,
+            group_id=self.group_id,
+            event_id=self.event_id
+        );
 
+        report result ;
+    }
+}
 
+walker study_group_event_leave {
+    has group_id: str = "";
+    has event_id: str = "";
 
+    can study_group_event_leave with entry {
+        import study_group_gap_store as study_group_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = study_group_module.leave_study_group_event(
+            user_id=user_id,
+            group_id=self.group_id,
+            event_id=self.event_id
+        );
+
+        report result ;
+    }
+}
+
+walker study_group_goal_complete {
+    has group_id: str = "";
+    has goal_id: str = "";
+
+    can study_group_goal_complete with entry {
+        import study_group_gap_store as study_group_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = study_group_module.complete_study_group_goal(
+            user_id=user_id,
+            group_id=self.group_id,
+            goal_id=self.goal_id
+        );
+
+        report result ;
+    }
+}
+
+walker study_group_invite_link {
+    has group_id: str = "";
+
+    can study_group_invite_link with entry {
+        import study_group_gap_store as study_group_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = study_group_module.create_study_group_invite_link(
+            user_id=user_id,
+            group_id=self.group_id,
+            base_url=os.getenv("FRONTEND_URL", "")
+        );
+
+        report result ;
+    }
+}
+
+walker study_group_member_remove {
+    has group_id: str = "";
+    has user_id: str = "";
+
+    can study_group_member_remove with entry {
+        import study_group_gap_store as study_group_module;
+
+        # The caller is the owner or an admin of the group. The user_id field
+        # carries the member that has to leave the group.
+        caller_id = request_context_module.get_user_id();
+        if not caller_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = study_group_module.remove_study_group_member(
+            user_id=caller_id,
+            group_id=self.group_id,
+            member_user_id=self.user_id
+        );
+
+        report result ;
+    }
+}
+
+walker study_group_member_role {
+    has group_id: str = "";
+    has user_id: str = "";
+    has role: str = "member";
+
+    can study_group_member_role with entry {
+        import study_group_gap_store as study_group_module;
+
+        # The caller is the owner or an admin of the group. The user_id field
+        # carries the member whose role changes.
+        caller_id = request_context_module.get_user_id();
+        if not caller_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = study_group_module.update_study_group_member_role(
+            user_id=caller_id,
+            group_id=self.group_id,
+            member_user_id=self.user_id,
+            role=self.role
+        );
+
+        report result ;
+    }
+}
+
+# ==============================================================================
+# PEER REVIEW AND MODERATION WALKERS
+# ==============================================================================
+walker peer_review_my_feedback {
+    can peer_review_my_feedback with entry {
+        import review_moderation_gap_store as review_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = review_module.get_my_peer_review_feedback(user_id=user_id);
+
+        report result ;
+    }
+}
+
+walker peer_review_stats {
+    can peer_review_stats with entry {
+        import review_moderation_gap_store as review_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = review_module.get_peer_review_stats(user_id=user_id);
+
+        report result ;
+    }
+}
+
+walker moderation_reports_list {
+    has status: str = "";
+    has limit: int = 50;
+    has offset: int = 0;
+
+    can moderation_reports_list with entry {
+        import review_moderation_gap_store as review_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = review_module.get_moderation_reports(
+            user_id=user_id,
+            status=self.status,
+            limit=self.limit,
+            offset=self.offset
+        );
+
+        report result ;
+    }
+}
+
+walker moderation_actions_list {
+    has limit: int = 50;
+    has offset: int = 0;
+
+    can moderation_actions_list with entry {
+        import review_moderation_gap_store as review_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = review_module.get_moderation_actions(
+            user_id=user_id,
+            limit=self.limit,
+            offset=self.offset
+        );
+
+        report result ;
+    }
+}
+
+# ==============================================================================
+# MENTORSHIP WALKERS
+# ==============================================================================
+walker mentorship_requests_list {
+    has status: str = "";
+    has limit: int = 50;
+    has offset: int = 0;
+
+    can mentorship_requests_list with entry {
+        import mentorship_admin_gap_store as mentorship_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = mentorship_module.get_mentorship_requests(
+            user_id=user_id,
+            status=self.status,
+            limit=self.limit,
+            offset=self.offset
+        );
+
+        report result ;
+    }
+}
+
+walker mentorship_request_cancel {
+    has request_id: str = "";
+
+    can mentorship_request_cancel with entry {
+        import mentorship_admin_gap_store as mentorship_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = mentorship_module.cancel_mentorship_request(
+            user_id=user_id,
+            request_id=self.request_id
+        );
+
+        report result ;
+    }
+}
+
+# ==============================================================================
+# ADMIN ANALYTICS WALKERS
+# ==============================================================================
+walker admin_database_stats {
+    can admin_database_stats with entry {
+        import mentorship_admin_gap_store as admin_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = admin_module.get_admin_database_stats(user_id=user_id);
+
+        report result ;
+    }
+}
+
+walker admin_table_info {
+    has limit: int = 50;
+    has offset: int = 0;
+
+    can admin_table_info with entry {
+        import mentorship_admin_gap_store as admin_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = admin_module.get_admin_table_info(
+            user_id=user_id,
+            limit=self.limit,
+            offset=self.offset
+        );
+
+        report result ;
+    }
+}
+
+walker admin_user_activity_log {
+    has limit: int = 100;
+    has date_range: str = "week";
+
+    can admin_user_activity_log with entry {
+        import mentorship_admin_gap_store as admin_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = admin_module.get_admin_user_activity_log(
+            user_id=user_id,
+            limit=self.limit,
+            date_range=self.date_range
+        );
+
+        report result ;
+    }
+}
+
+walker admin_user_activity_stats {
+    can admin_user_activity_stats with entry {
+        import mentorship_admin_gap_store as admin_module;
+
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = admin_module.get_admin_user_activity_stats(user_id=user_id);
+
+        report result ;
+    }
+}
+
+# ==============================================================================
+# NOTIFICATION ACTIONS
+# ==============================================================================
+walker notifications_mark_read {
+    has notification_id: str = "";
+
+    can notifications_mark_read with entry {
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = notification_module.mark_as_read(
+            user_id=user_id,
+            notification_ids=[self.notification_id]
+        );
+
+        report result ;
+    }
+}
+
+walker notifications_mark_all_read {
+    can notifications_mark_all_read with entry {
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = notification_module.mark_all_as_read(user_id=user_id);
+
+        report result ;
+    }
+}
+
+walker notifications_delete {
+    has notification_id: str = "";
+
+    can notifications_delete with entry {
+        user_id = request_context_module.get_user_id();
+        if not user_id {
+            report {"success": False, "error": "Authentication required"} ;
+            return;
+        }
+
+        result = notification_module.delete_notification(
+            user_id=user_id,
+            notification_id=self.notification_id
+        );
+
+        report result ;
+    }
+}
