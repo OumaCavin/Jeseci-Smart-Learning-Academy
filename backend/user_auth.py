@@ -746,7 +746,12 @@ class UserAuthManager:
     def update_user_preferences(self, user_id: str, theme: str = None,
                                 notifications_enabled: bool = None, email_notifications: bool = None,
                                 privacy_settings: dict = None, language: str = None) -> dict:
-        """Update user preferences"""
+        """
+        Update the preferences of a user.
+
+        The learning preferences hold the notifications and the appearance of
+        the user, and the language belongs to the profile.
+        """
         conn = self._get_connection()
         if conn is None:
             return {"success": False, "error": "Database connection failed"}
@@ -754,14 +759,25 @@ class UserAuthManager:
         try:
             cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
 
-            # Build dynamic update query for preferences table
+            # The preferences are keyed by the numeric identifier of the user.
+            cursor.execute(f"""
+                SELECT id FROM {self.schema}.users
+                WHERE (user_id = %s::text OR id::text = %s::text) AND is_active = TRUE
+            """, (user_id, user_id))
+            row = cursor.fetchone()
+
+            if row is None:
+                return {"success": False, "error": "User not found"}
+
+            numeric_id = row["id"]
+
             updates = []
             params = []
 
-            # Theme preference
+            # The appearance of the user is stored as the dark mode flag.
             if theme is not None:
-                updates.append("theme = %s")
-                params.append(theme)
+                updates.append("dark_mode = %s")
+                params.append(str(theme).strip().lower() == "dark")
 
             # Notification preferences
             if notifications_enabled is not None:
@@ -769,56 +785,52 @@ class UserAuthManager:
                 params.append(notifications_enabled)
 
             if email_notifications is not None:
-                updates.append("email_notifications = %s")
+                updates.append("email_reminders = %s")
                 params.append(email_notifications)
-
-            # Language preference
-            if language is not None:
-                updates.append("language = %s")
-                params.append(language)
 
             if not updates:
                 return {"success": False, "error": "No preferences to update"}
 
-            params.append(user_id)
+            params.append(numeric_id)
 
-            # Check if preferences exist for this user
             cursor.execute(f"""
-                SELECT user_id FROM {self.schema}.user_preferences WHERE user_id = %s
-            """, (user_id,))
+                SELECT user_id FROM {self.schema}.user_learning_preferences
+                WHERE user_id = %s
+            """, (numeric_id,))
             existing = cursor.fetchone()
 
             if existing:
-                # Update existing preferences
                 cursor.execute(f"""
-                    UPDATE {self.schema}.user_preferences
+                    UPDATE {self.schema}.user_learning_preferences
                     SET {', '.join(updates)},
                         updated_at = CURRENT_TIMESTAMP
                     WHERE user_id = %s
                     RETURNING *
                 """, params)
             else:
-                # Insert new preferences
-                if privacy_settings is not None:
-                    import json
-                    privacy_json = json.dumps(privacy_settings)
-                    cursor.execute(f"""
-                        INSERT INTO {self.schema}.user_preferences
-                        (user_id, theme, notifications_enabled, email_notifications, language, privacy_settings)
-                        VALUES (%s, %s, %s, %s, %s, %s)
-                        RETURNING *
-                    """, (user_id, theme or 'light', notifications_enabled or True,
-                          email_notifications or True, language or 'en', privacy_json))
-                else:
-                    cursor.execute(f"""
-                        INSERT INTO {self.schema}.user_preferences
-                        (user_id, theme, notifications_enabled, email_notifications, language)
-                        VALUES (%s, %s, %s, %s, %s)
-                        RETURNING *
-                    """, (user_id, theme or 'light', notifications_enabled or True,
-                          email_notifications or True, language or 'en'))
+                cursor.execute(f"""
+                    INSERT INTO {self.schema}.user_learning_preferences
+                    (user_id, notifications_enabled, email_reminders, dark_mode,
+                     created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    RETURNING *
+                """, (
+                    numeric_id,
+                    True if notifications_enabled is None else notifications_enabled,
+                    True if email_notifications is None else email_notifications,
+                    False if theme is None else str(theme).strip().lower() == "dark",
+                ))
 
             preferences = cursor.fetchone()
+
+            # The language belongs to the profile of the user.
+            if language is not None:
+                cursor.execute(f"""
+                    UPDATE {self.schema}.user_profile
+                    SET language = %s, updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = %s
+                """, (language, numeric_id))
+
             conn.commit()
 
             logger.info(f"User preferences updated: {user_id}")
@@ -830,6 +842,7 @@ class UserAuthManager:
             return {"success": False, "error": str(e)}
         finally:
             self._return_connection(conn)
+
 
     def verify_email(self, verification_token: str) -> dict:
         """

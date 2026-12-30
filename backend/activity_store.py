@@ -139,7 +139,10 @@ def log_activity(
     try:
         with conn.cursor() as cur:
             # Resolve numeric ID from string UUID
-            cur.execute(f"SELECT id FROM {DB_SCHEMA}.users WHERE user_id = %s", (user_id,))
+            cur.execute(f"""
+                SELECT id FROM {DB_SCHEMA}.users
+                WHERE (user_id = %s::text OR id::text = %s::text)
+            """, (user_id, user_id))
             user_res = cur.fetchone()
             if not user_res:
                 return {'success': False, 'error': 'User not found'}
@@ -229,7 +232,10 @@ def get_user_activities(
     try:
         with conn.cursor() as cur:
             # Resolve numeric ID from string UUID
-            cur.execute(f"SELECT id FROM {DB_SCHEMA}.users WHERE user_id = %s", (user_id,))
+            cur.execute(f"""
+                SELECT id FROM {DB_SCHEMA}.users
+                WHERE (user_id = %s::text OR id::text = %s::text)
+            """, (user_id, user_id))
             user_res = cur.fetchone()
             if not user_res:
                 return {
@@ -251,16 +257,30 @@ def get_user_activities(
             """
             params = [user_id]
             
+            for label, value in (("start_date", start_date), ("end_date", end_date)):
+                if not value:
+                    continue
+                try:
+                    datetime.fromisoformat(str(value))
+                except (TypeError, ValueError):
+                    return {
+                        'success': False,
+                        'error': f"{label} must be an ISO timestamp, got '{value}'",
+                        'activities': [],
+                        'total_count': 0,
+                        'has_more': False
+                    }
+
             if activity_type:
-                base_query += " AND activity_type = %s"
+                base_query += " AND a.activity_type = %s"
                 params.append(activity_type)
             
             if start_date:
-                base_query += " AND created_at >= %s"
+                base_query += " AND a.created_at >= %s"
                 params.append(start_date)
             
             if end_date:
-                base_query += " AND created_at <= %s"
+                base_query += " AND a.created_at <= %s"
                 params.append(end_date)
             
             # Get total count
@@ -272,7 +292,7 @@ def get_user_activities(
             total_count = cur.fetchone()[0]
             
             # Add ordering and pagination
-            base_query += " ORDER BY created_at DESC LIMIT %s OFFSET %s"
+            base_query += " ORDER BY a.created_at DESC LIMIT %s OFFSET %s"
             params.extend([limit, offset])
             
             cur.execute(base_query, params)
@@ -331,7 +351,10 @@ def get_activity_summary(user_id: str, timeframe: str = 'week') -> Dict[str, Any
     try:
         with conn.cursor() as cur:
             # Resolve numeric ID from string UUID
-            cur.execute(f"SELECT id FROM {DB_SCHEMA}.users WHERE user_id = %s", (user_id,))
+            cur.execute(f"""
+                SELECT id FROM {DB_SCHEMA}.users
+                WHERE (user_id = %s::text OR id::text = %s::text)
+            """, (user_id, user_id))
             user_res = cur.fetchone()
             if not user_res:
                 return {
@@ -477,7 +500,10 @@ def get_activity_streak(user_id: str) -> Dict[str, Any]:
     try:
         with conn.cursor() as cur:
             # Resolve numeric ID from string UUID
-            cur.execute(f"SELECT id FROM {DB_SCHEMA}.users WHERE user_id = %s", (user_id,))
+            cur.execute(f"""
+                SELECT id FROM {DB_SCHEMA}.users
+                WHERE (user_id = %s::text OR id::text = %s::text)
+            """, (user_id, user_id))
             user_res = cur.fetchone()
             if not user_res:
                 return {
@@ -652,7 +678,10 @@ def delete_user_activities(user_id: str, older_than_days: int = 365) -> Dict[str
     try:
         with conn.cursor() as cur:
             # Resolve numeric ID from string UUID
-            cur.execute(f"SELECT id FROM {DB_SCHEMA}.users WHERE user_id = %s", (user_id,))
+            cur.execute(f"""
+                SELECT id FROM {DB_SCHEMA}.users
+                WHERE (user_id = %s::text OR id::text = %s::text)
+            """, (user_id, user_id))
             user_res = cur.fetchone()
             if not user_res:
                 return {
@@ -903,7 +932,10 @@ def get_dashboard_metrics(user_id: str) -> Dict[str, Any]:
     try:
         with conn.cursor() as cur:
             # Resolve numeric ID from string UUID
-            cur.execute(f"SELECT id FROM {DB_SCHEMA}.users WHERE user_id = %s", (user_id,))
+            cur.execute(f"""
+                SELECT id FROM {DB_SCHEMA}.users
+                WHERE (user_id = %s::text OR id::text = %s::text)
+            """, (user_id, user_id))
             user_res = cur.fetchone()
             if not user_res:
                 return {

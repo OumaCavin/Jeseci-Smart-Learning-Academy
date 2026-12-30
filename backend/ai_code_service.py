@@ -33,6 +33,7 @@ OPENAI_AVAILABLE = OPENAI_API_KEY and not OPENAI_API_KEY.startswith("sk-proj-pla
 
 class AnalysisType(str, Enum):
     """Types of code analysis"""
+    INFO = "info"
     SECURITY = "security"
     PERFORMANCE = "performance"
     BUG = "bug"
