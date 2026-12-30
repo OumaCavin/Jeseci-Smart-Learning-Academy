@@ -22,6 +22,7 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), 'config', '.env'
 
 # Import user auth module
 import user_auth as auth_module
+from database import DB_SCHEMA
 
 # Import centralized logging configuration
 from logger_config import logger as main_logger
@@ -188,6 +189,60 @@ def require_analytics_admin():
 # =============================================================================
 # Admin Utility Functions
 # =============================================================================
+
+
+
+# ==============================================================================
+# PERMISSION CHECK
+# ==============================================================================
+
+# The administrative actions and the role that is allowed to perform them.
+ADMIN_PERMISSIONS = {
+    "dashboard_view": AdminRole.ADMIN,
+    "view_analytics": AdminRole.ANALYTICS_ADMIN,
+    "manage_users": AdminRole.USER_ADMIN,
+    "manage_content": AdminRole.CONTENT_ADMIN,
+    "configure_system": AdminRole.SUPER_ADMIN,
+}
+
+
+def check_admin_permission(user_id: int, permission: str = "dashboard_view") -> bool:
+    """
+    Check whether a user holds an administrative permission.
+
+    The permission names match the keys of the permission map of the role
+    hierarchy.
+    """
+    required = ADMIN_PERMISSIONS.get(permission)
+    if required is None:
+        return False
+
+    try:
+        from database import get_db_connection
+
+        conn = get_db_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                SELECT is_admin, admin_role FROM {DB_SCHEMA}.users
+                WHERE id = %s AND is_active = TRUE
+            """, (user_id,))
+            row = cursor.fetchone()
+
+            if row is None:
+                return False
+
+            is_admin, role = row[0], row[1]
+
+            if not is_admin:
+                return False
+
+            return AdminRole.has_permission(role or AdminRole.STUDENT, required)
+        finally:
+            conn.close()
+    except Exception as error:
+        logger.error(f"Error checking admin permission: {error}")
+        return False
 
 def get_user_permissions(user_data: Dict[str, Any]) -> Dict[str, bool]:
     """

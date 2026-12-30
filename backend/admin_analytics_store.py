@@ -3,12 +3,16 @@
 
 import threading
 import datetime
+import logging
+from psycopg2 import extras
 from typing import Dict, List, Any, Optional
 import sys
 import os
 
 # Add parent directory to path for imports
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from logger_config import logger
 
 try:
     from database import get_db_connection, get_postgres_manager
@@ -945,3 +949,94 @@ def export_user_activity_to_json() -> str:
     }
     
     return json.dumps(export_data, indent=2, default=_json_safe)
+
+
+# ==============================================================================
+# USER ACTIVITY METRICS
+# ==============================================================================
+
+
+def get_user_activity_metrics(admin_id: int = None, metric_type: str = "all",
+                              date_from: str = None, date_to: str = None,
+                              limit: int = 100) -> Dict[str, Any]:
+    """
+    Get the activity metrics of the users.
+
+    The metric type selects the activity type, and the dates limit the period
+    that is reported.
+    """
+    import os as _os
+
+    schema = _os.getenv("DB_SCHEMA", "jeseci_academy")
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        where = "is_active = TRUE"
+        params = []
+
+        if metric_type and metric_type != "all":
+            where += " AND activity_type = %s"
+            params.append(metric_type)
+
+        for label, value in (("date_from", date_from), ("date_to", date_to)):
+            if not value:
+                continue
+            try:
+                datetime.datetime.fromisoformat(str(value))
+            except (TypeError, ValueError):
+                return {
+                    "success": False,
+                    "error": f"{label} must be an ISO timestamp, got '{value}'",
+                    "metrics": [],
+                    "activities": [],
+                    "total": 0,
+                }
+
+        if date_from:
+            where += " AND created_at >= %s"
+            params.append(date_from)
+
+        if date_to:
+            where += " AND created_at <= %s"
+            params.append(date_to)
+
+        params.append(limit)
+
+        cursor.execute(f"""
+            SELECT activity_id, user_id, activity_type, title, description,
+                   related_content_id, related_content_type, duration_seconds,
+                   status, score, points_earned, created_at
+            FROM {schema}.user_activities
+            WHERE {where}
+            ORDER BY created_at DESC
+            LIMIT %s
+        """, tuple(params))
+        activities = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT activity_type, COUNT(*) AS total,
+                   COALESCE(SUM(points_earned), 0) AS points,
+                   COALESCE(AVG(duration_seconds), 0) AS average_duration
+            FROM {schema}.user_activities
+            WHERE {where.replace('%s', '%s')}
+            GROUP BY activity_type
+            ORDER BY total DESC
+        """, tuple(params[:-1]) if params else ())
+        by_type = [dict(row) for row in cursor.fetchall()]
+
+        return {
+            "success": True,
+            "metrics": by_type,
+            "activities": activities,
+            "total": len(activities),
+            "metric_type": metric_type,
+            "date_from": date_from,
+            "date_to": date_to,
+        }
+    except Exception as error:
+        logger.error(f"Error getting user activity metrics: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()

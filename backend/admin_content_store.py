@@ -27,7 +27,7 @@ content_lock = threading.Lock()
 courses_initialized = False
 paths_initialized = False
 
-def clear_content_cache():
+def clear_content_cache(admin_id: str = "", content_type: str = "all"):
     """Clear all content caches to force fresh database queries"""
     global courses_cache, paths_cache, courses_initialized, paths_initialized
     
@@ -44,7 +44,7 @@ def clear_content_cache():
 # CACHE STATISTICS AND MANAGEMENT
 # ==============================================================================
 
-def get_cache_stats() -> Dict[str, Any]:
+def get_cache_stats(admin_id: str = "") -> Dict[str, Any]:
     """Get cache statistics for monitoring"""
     global courses_cache, paths_cache, courses_initialized, paths_initialized
     
@@ -64,7 +64,8 @@ def get_cache_stats() -> Dict[str, Any]:
         }
 
 
-def get_cache_entries(limit: int = 100, region: str = "") -> Dict[str, Any]:
+def get_cache_entries(limit: int = 100, region: str = "",
+                       admin_id: str = "", offset: int = 0) -> Dict[str, Any]:
     """Get cache entries for monitoring"""
     global courses_cache, paths_cache
     
@@ -107,7 +108,7 @@ def get_cache_entries(limit: int = 100, region: str = "") -> Dict[str, Any]:
     }
 
 
-def get_cache_regions() -> Dict[str, Any]:
+def get_cache_regions(admin_id: str = "") -> Dict[str, Any]:
     """Get cache regions for monitoring"""
     global courses_cache, paths_cache
     
@@ -288,7 +289,8 @@ def get_course_by_id(course_id):
     with content_lock:
         return courses_cache.get(course_id)
 
-def create_course(title, description, domain, difficulty, content_type="interactive"):
+def create_course(title, description, domain, difficulty, content_type="interactive",
+                   admin_id: str = ""):
     """Create a new course in PostgreSQL"""
     pg_manager = get_postgres_manager()
     
@@ -624,7 +626,8 @@ def get_concept_by_id(concept_id):
         logger.error(f"Error getting concept by ID: {e}")
         return None
 
-def create_concept(name, display_name, category, difficulty_level, domain, description="", icon=""):
+def create_concept(name, display_name, category, difficulty_level, domain, description="",
+                    icon="", admin_id: str = ""):
     """Create a new concept in Neo4j"""
     neo4j_manager = get_neo4j_manager()
     
@@ -1364,3 +1367,48 @@ def get_recommended_concepts(user_id, completed_concept_ids, limit=5):
         })
     
     return recommendations
+
+
+# ==============================================================================
+# CACHE STATISTICS EXPORT
+# ==============================================================================
+
+
+def export_cache_stats_to_csv(admin_id: int = None) -> Dict[str, Any]:
+    """Export the cache statistics as CSV."""
+    stats = get_cache_stats()
+    entries = stats.get("stats", {}) if isinstance(stats, dict) else {}
+
+    lines = ["metric,value"]
+    for key, value in entries.items():
+        lines.append("%s,%s" % (key, value))
+
+    payload = "\n".join(lines)
+
+    return {
+        "success": True,
+        "format": "csv",
+        "data": payload,
+        "csv": payload,
+        "stats": entries,
+        "total": len(entries),
+    }
+
+
+def export_cache_stats_to_json(admin_id: int = None) -> Dict[str, Any]:
+    """Export the cache statistics as JSON."""
+    import json as _json
+
+    stats = get_cache_stats()
+    entries = stats.get("stats", {}) if isinstance(stats, dict) else {}
+
+    payload = _json.dumps(entries, indent=2, default=str)
+
+    return {
+        "success": True,
+        "format": "json",
+        "data": payload,
+        "json": payload,
+        "stats": entries,
+        "total": len(entries),
+    }
