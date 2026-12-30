@@ -38,7 +38,7 @@ jobs:
     name: Backend quality gate
     runs-on: ubuntu-latest
     env:
-      PYTHON_VERSION: '3.12.5'
+      PYTHON_VERSION: '3.12'
       POSTGRES_HOST: localhost
       POSTGRES_PORT: '5432'
       POSTGRES_DB: jeseci_learning_academy
@@ -185,7 +185,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12.5'
+          python-version: '3.12'
 
       - name: Validate the Render blueprint
         run: |
