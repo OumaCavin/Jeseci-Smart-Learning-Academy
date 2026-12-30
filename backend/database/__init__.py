@@ -35,7 +35,13 @@ class DualWriteManager:
     """
     
     def __init__(self):
-        self.pg_manager = get_postgres_manager()
+        # The service has to import without a reachable database so that it can
+        # report a degraded health state instead of failing to start.
+        try:
+            self.pg_manager = get_postgres_manager()
+        except Exception as error:
+            logger.error(f"PostgreSQL manager unavailable at startup: {error}")
+            self.pg_manager = None
         self.neo4j_manager = neo4j_manager
     
     def sync_concept_to_neo4j(self, concept_id: str, name: str, display_name: str, 

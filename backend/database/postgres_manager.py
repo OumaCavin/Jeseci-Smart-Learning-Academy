@@ -66,8 +66,12 @@ class PostgresManager:
 
     def __new__(cls):
         if cls._instance is None:
-            cls._instance = super(PostgresManager, cls).__new__(cls)
-            cls._instance._initialize_pool()
+            instance = super(PostgresManager, cls).__new__(cls)
+            # The singleton is published only once the pool is ready. A failed
+            # attempt therefore leaves no half-initialized manager behind and a
+            # later call can retry once the database is reachable again.
+            instance._initialize_pool()
+            cls._instance = instance
         return cls._instance
 
     def _initialize_pool(self):
@@ -111,6 +115,10 @@ class PostgresManager:
         Closing the underlying psycopg2 connection instead drops it from the
         pool, which drains the pool after a few dozen requests.
         """
+        if self._pool is None:
+            raise RuntimeError(
+                "The PostgreSQL connection pool is not available"
+            )
         return PooledConnection(self, self._pool.getconn())
 
     def return_connection(self, conn):
