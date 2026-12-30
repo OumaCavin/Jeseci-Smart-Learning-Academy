@@ -608,10 +608,16 @@ class CodeSnippetStore:
 
         try:
             # Import here to avoid circular imports
-            from jac_interpreter import execute_jac_code
+            from code_execution import execute_jac_code
 
             # Execute the code
-            result = execute_jac_code(code, entry_point)
+            outcome = execute_jac_code(code, entry_point)
+
+            # The executor returns an outcome object.
+            result = {
+                "output": getattr(outcome, "stdout", "") or "",
+                "error": getattr(outcome, "stderr", "") or None,
+            }
 
             execution_time_ms = int((time.time() - start_time) * 1000)
 
@@ -752,12 +758,37 @@ class CodeSnippetStore:
                                created_by: int, description: str = None,
                                change_summary: str = None,
                                created_at: datetime = None) -> Dict:
-        """Create a new version of a snippet with explicit version number"""
+        """
+        Create a new version of a snippet.
+
+        The version number is resolved against the versions the snippet already
+        has, so a caller that always sends the same number still gets a new
+        version instead of a constraint violation.
+        """
         version_id = f"ver_{uuid.uuid4().hex[:12]}"
-        
+
         conn = get_db_connection()
         try:
             cursor = conn.cursor()
+
+            # Find the version numbers that the snippet already holds.
+            cursor.execute(f"""
+                SELECT COALESCE(MAX(version_number), 0),
+                       COUNT(*) FILTER (WHERE version_number = %s)
+                FROM {self.table_versions}
+                WHERE snippet_id = %s
+            """, (version_number, snippet_id))
+            highest, taken = cursor.fetchone()
+            highest = int(highest or 0)
+
+            # A number below one, or one that is already taken, moves to the
+            # next free number.
+            requested = int(version_number or 0)
+            if requested < 1 or int(taken or 0) > 0:
+                version_number = highest + 1
+            else:
+                version_number = requested
+
             cursor.execute(f"""
                 INSERT INTO {self.table_versions}
                 (id, snippet_id, version_number, code_content, title, description, created_by, change_summary, created_at)
@@ -1691,9 +1722,37 @@ def get_execution_history(user_id: int, limit: int = 20, offset: int = 0):
     return code_execution_store.get_execution_history(user_id, limit, offset)
 
 
+class ExecutionOutcome:
+    """
+    The outcome of a code execution.
+
+    The walkers read the outcome as attributes, while the store returns a
+    dictionary.
+    """
+
+    def __init__(self, result: Dict[str, Any] = None):
+        result = result or {}
+
+        self.success = bool(result.get("success", False))
+        self.output = result.get("output", "")
+        self.stderr = result.get("stderr", "")
+        self.error = result.get("error")
+        self.execution_time_ms = result.get("execution_time_ms", 0)
+        self.history_id = result.get("history_id")
+        self.status = result.get("status")
+
+    def __getitem__(self, key):
+        return getattr(self, key)
+
+    def __repr__(self) -> str:
+        return "<ExecutionOutcome(success=%s)>" % self.success
+
+
 def execute_code(user_id: int, code: str, entry_point: str = "main"):
     """Execute code - module-level function for Jac compatibility"""
-    return code_execution_store.execute_code(user_id, code, entry_point)
+    return ExecutionOutcome(
+        code_execution_store.execute_code(user_id, code, entry_point)
+    )
 
 
 def get_folders(user_id: int, parent_folder_id: str = None):
@@ -1741,10 +1800,168 @@ def create_debug_session(user_id: int, snippet_id: str, status: str = None,
 
 
 def get_debug_session(session_id: str):
-    """Get a debug session - module-level function for Jac compatibility"""
-    return code_execution_store.get_debug_session(session_id)
+    """
+    Get a debug session, including the code of the snippet.
+
+    The session only stores the reference to the snippet, so the code is read
+    from the snippet. The walkers debug the code of the session.
+    """
+    session = code_execution_store.get_debug_session(session_id)
+    if not session:
+        return None
+
+    snippet_id = session.get("snippet_id")
+    if snippet_id:
+        conn = get_db_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                SELECT code_content FROM {DB_SCHEMA}.code_snippets WHERE id = %s
+            """, (snippet_id,))
+            row = cursor.fetchone()
+            if row:
+                session["code"] = row[0]
+        finally:
+            conn.close()
+
+    return session
 
 
 def get_user_folders(user_id: int, parent_folder_id: str = None):
     """Get all folders for a user - module-level function for Jac compatibility"""
     return code_execution_store.get_user_folders(user_id, parent_folder_id)
+
+
+# ==============================================================================
+# MODULE LEVEL WRAPPERS
+# ==============================================================================
+# The walkers call these functions on the module. The implementations live on
+# the store class, so the wrappers expose them with the same behaviour.
+
+
+def _as_json_text(value):
+    """Convert a value into the text representation the store stores."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    import json as _json
+    return _json.dumps(value)
+
+
+def add_breakpoint(session_id: str, line_number: int):
+    """Add a breakpoint to a debug session"""
+    return code_execution_store.add_breakpoint(session_id, line_number)
+
+
+def remove_breakpoint(session_id: str, line_number: int):
+    """Remove a breakpoint from a debug session"""
+    return code_execution_store.remove_breakpoint(session_id, line_number)
+
+
+def create_snippet_version(snippet_id: str, version_number: int,
+                           code_content: str, title: str, created_by: int,
+                           description: str = None, change_summary: str = None,
+                           created_at=None):
+    """Create a version of a code snippet"""
+    return code_execution_store.create_snippet_version(
+        snippet_id, version_number, code_content, title, created_by,
+        description, change_summary, created_at,
+    )
+
+
+def restore_snippet_version(version_id: str, user_id: int):
+    """Restore a snippet to a previous version"""
+    return code_execution_store.restore_snippet_version(version_id, user_id)
+
+
+def get_snippet_version(version_id: str):
+    """Get a single version of a snippet"""
+    return code_execution_store.get_snippet_version(version_id)
+
+
+def create_test_case(snippet_id: str, name: str, expected_output: str,
+                     input_data: str = None, is_hidden: bool = False,
+                     order_index: int = 0, timeout_ms: int = 5000,
+                     created_by: int = None, created_at=None):
+    """Create a test case for a snippet"""
+    return code_execution_store.create_test_case(
+        snippet_id, name, expected_output, input_data, is_hidden,
+        order_index, timeout_ms, created_by,
+    )
+
+
+def update_test_case(test_case_id: str, name: str = None,
+                     input_data: str = None, expected_output: str = None,
+                     is_hidden: bool = None, order_index: int = None,
+                     timeout_ms: int = None):
+    """Update a test case"""
+    return code_execution_store.update_test_case(
+        test_case_id, name, input_data, expected_output, is_hidden,
+        order_index, timeout_ms,
+    )
+
+
+def delete_test_case(test_case_id: str):
+    """Delete a test case"""
+    return code_execution_store.delete_test_case(test_case_id)
+
+
+def get_test_case(test_case_id: str):
+    """Get a single test case"""
+    return code_execution_store.get_test_case(test_case_id)
+
+
+def get_test_cases(snippet_id: str, include_hidden: bool = True):
+    """Get the test cases of a snippet"""
+    return code_execution_store.get_test_cases(snippet_id, include_hidden)
+
+
+def get_user_debug_sessions(user_id: int, include_completed: bool = False):
+    """Get the debug sessions of a user"""
+    return code_execution_store.get_user_debug_sessions(user_id, include_completed)
+
+
+def update_debug_session(session_id: str, status: str = None,
+                         current_line: int = None, breakpoints=None,
+                         variables=None, call_stack=None, completed_at=None):
+    """
+    Update a debug session and return the updated session.
+
+    The database only accepts a running session as an active session.
+    """
+    normalized = status
+    if normalized == "running":
+        normalized = "active"
+
+    updated = code_execution_store.update_debug_session(
+        session_id,
+        status=normalized,
+        current_line=current_line,
+        breakpoints=_as_json_text(breakpoints),
+        variables=_as_json_text(variables),
+        call_stack=_as_json_text(call_stack),
+    )
+
+    if not updated:
+        return None
+
+    if completed_at is not None:
+        conn = get_db_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(f"""
+                UPDATE {DB_SCHEMA}.debug_sessions
+                SET completed_at = %s, updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+            """, (completed_at, session_id))
+            conn.commit()
+        finally:
+            conn.close()
+
+    return get_debug_session(session_id)
+
+
+def increment_execution_count(snippet_id: str):
+    """Increment the execution count of a snippet"""
+    return code_execution_store.increment_execution_count(snippet_id)

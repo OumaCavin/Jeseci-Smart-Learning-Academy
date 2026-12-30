@@ -947,3 +947,225 @@ def compile_to_ir(code: str, entry_point: str = "init") -> Dict[str, Any]:
             shutil.rmtree(temp_dir, ignore_errors=True)
         except Exception:
             pass
+
+
+# ==============================================================================
+# DEBUGGING AND TEST CASE EXECUTION
+# ==============================================================================
+
+_TRACE_MARKER = "__JAC_TRACE__"
+
+
+def _instrument_for_trace(code: str) -> str:
+    """
+    Build an instrumented copy of the code that records the local variables.
+
+    Every executable line records the line number, the source and the values
+    of the variables that are in scope at that point.
+    """
+    instrumented = []
+
+    for number, line in enumerate(code.split("\n"), 1):
+        stripped = line.strip()
+
+        if not stripped or stripped.startswith("#"):
+            instrumented.append(line)
+            continue
+
+        indent = " " * (len(line) - len(line.lstrip()))
+        record = (
+            indent
+            + "_trace.append({\"line\": %d, \"code\": %r, \"vars\": dict(locals())})"
+            % (number, stripped)
+        )
+        instrumented.append(record)
+        instrumented.append(line)
+
+    return "\n".join(instrumented)
+
+
+def _run_with_trace(code: str, timeout: int = None,
+                    input_data: str = None):
+    """
+    Run the code and collect the trace of the executed lines.
+
+    Returns:
+        A tuple of the trace entries and the execution result.
+    """
+    executor = MultiLanguageExecutor()
+
+    wrapped = (
+        "import json as _json_module\n"
+        "_trace = []\n"
+        + _instrument_for_trace(code)
+        + "\nprint(%r + _json_module.dumps(_trace, default=str))" % _TRACE_MARKER
+    )
+
+    result = executor.execute(
+        wrapped, "python", "main", timeout, None, input_data
+    )
+
+    trace = []
+    stdout = result.stdout or ""
+
+    if _TRACE_MARKER in stdout:
+        payload = stdout.split(_TRACE_MARKER, 1)[1]
+        try:
+            trace = json.loads(payload.split("\n")[0])
+        except (ValueError, TypeError):
+            trace = []
+
+    return trace, result
+
+
+def debug_step(code: str, command: str = "step",
+               current_line: int = 1) -> Dict[str, Any]:
+    """
+    Execute a single debugging command against the code.
+
+    The supported commands are "step", which moves to the next executed line,
+    and "continue", which runs to the end.
+    """
+    if not code or not code.strip():
+        return {"success": False, "error": "No code provided", "current_line": current_line}
+
+    trace, result = _run_with_trace(code)
+
+    if not result.success:
+        return {
+            "success": False,
+            "error": result.stderr or "The program could not be executed",
+            "current_line": current_line,
+        }
+
+    lines = code.split("\n")
+    chosen = None
+
+    if command == "continue":
+        chosen = trace[-1] if trace else None
+    else:
+        for entry in trace:
+            if entry.get("line", 0) > current_line:
+                chosen = entry
+                break
+        if chosen is None and trace:
+            chosen = trace[-1]
+
+    if chosen is None:
+        return {
+            "success": True,
+            "current_line": current_line,
+            "line_content": lines[current_line - 1] if 0 < current_line <= len(lines) else "",
+            "variables": {},
+            "stdout": result.stdout,
+            "step_number": 0,
+            "completed": True,
+            "message": "The program finished",
+        }
+
+    line_number = chosen.get("line", current_line)
+    variables = chosen.get("vars") or {}
+
+    return {
+        "success": True,
+        "current_line": line_number,
+        "line_content": chosen.get("code", ""),
+        "variables": variables,
+        "stdout": result.stdout,
+        "step_number": line_number,
+        "completed": command == "continue",
+        "message": "Debug step completed",
+    }
+
+
+def debug_continue(code: str, current_line: int = 1,
+                   breakpoints=None) -> Dict[str, Any]:
+    """
+    Run the code to the end, stopping at the first breakpoint.
+
+    The breakpoints are the line numbers that the session holds.
+    """
+    if not code or not code.strip():
+        return {"success": False, "error": "No code provided", "current_line": current_line}
+
+    wanted = set()
+    for entry in breakpoints or []:
+        try:
+            wanted.add(int(entry))
+        except (TypeError, ValueError):
+            continue
+
+    trace, result = _run_with_trace(code)
+
+    if not result.success:
+        return {
+            "success": False,
+            "error": result.stderr or "The program could not be executed",
+            "current_line": current_line,
+        }
+
+    stopped_at = None
+    for entry in trace:
+        if entry.get("line", 0) in wanted and entry.get("line", 0) > current_line:
+            stopped_at = entry
+            break
+
+    chosen = stopped_at or (trace[-1] if trace else None)
+
+    if chosen is None:
+        return {
+            "success": True,
+            "current_line": current_line,
+            "line_content": "",
+            "variables": {},
+            "stdout": result.stdout,
+            "step_number": 0,
+            "completed": True,
+            "message": "The program finished",
+        }
+
+    line_number = chosen.get("line", current_line)
+
+    return {
+        "success": True,
+        "current_line": line_number,
+        "line_content": chosen.get("code", ""),
+        "variables": chosen.get("vars") or {},
+        "stdout": result.stdout,
+        "step_number": line_number,
+        "completed": stopped_at is None,
+        "breakpoint_hit": stopped_at is not None,
+        "message": "Execution stopped at a breakpoint" if stopped_at else "The program finished",
+    }
+
+
+def run_test_case(code: str, input_data: str = "",
+                  expected_output: str = "",
+                  timeout_ms: int = 5000) -> Dict[str, Any]:
+    """
+    Run a single test case against the code.
+
+    The output of the program is compared with the expected output.
+    """
+    if not code or not code.strip():
+        return {"success": False, "error": "No code provided", "passed": False}
+
+    executor = MultiLanguageExecutor()
+
+    timeout = max(int(timeout_ms or 5000) / 1000, 1)
+    result = executor.execute(code, "python", "main", timeout, None, input_data or None)
+
+    actual = (result.stdout or "").strip()
+    expected = (expected_output or "").strip()
+
+    passed = bool(result.success) and (expected == "" or expected in actual)
+
+    return {
+        "success": True,
+        "passed": passed,
+        "actual_output": actual,
+        "expected_output": expected,
+        "error_message": result.stderr or None,
+        "execution_time_ms": result.execution_time_ms,
+        "status": result.status,
+    }
