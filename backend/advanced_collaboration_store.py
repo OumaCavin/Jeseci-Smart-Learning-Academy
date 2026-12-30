@@ -1247,3 +1247,1619 @@ def check_user_is_reviewer(user_id: int, submission_id: str) -> bool:
         return cursor.fetchone() is not None
     finally:
         conn.close()
+
+
+# ==============================================================================
+# COMMUNITY FEATURES
+# ==============================================================================
+
+
+def _default_forum_id(cursor) -> str:
+    """
+    Get the forum that community posts are attached to.
+
+    A thread has to belong to a forum, so the general discussion forum is used
+    when it exists.
+    """
+    cursor.execute(f"""
+        SELECT forum_id FROM {DB_SCHEMA}.forums
+        WHERE is_active = TRUE
+        ORDER BY sort_order ASC, forum_id ASC
+        LIMIT 1
+    """)
+    row = cursor.fetchone()
+    return row["forum_id"] if row else "forum_general"
+
+
+def create_community_post(user_id: int, content: str,
+                          media_urls: Optional[List[str]] = None,
+                          tags: Optional[List[str]] = None,
+                          is_public: bool = True) -> Dict[str, Any]:
+    """
+    Create a community post.
+
+    A post belongs to a thread, so a thread is created for it as well. The
+    thread takes the opening words of the post as its title.
+    """
+    if not content or not content.strip():
+        return {"success": False, "error": "Post content is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        thread_id = generate_id("thread")
+        title = content.strip()[:100]
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.forum_threads
+            (thread_id, forum_id, user_id, title, content, is_active, view_count, reply_count)
+            VALUES (%s, %s, %s, %s, %s, TRUE, 0, 0)
+            RETURNING thread_id
+        """, (thread_id, _default_forum_id(cursor), user_id, title, content.strip()))
+        created_thread = cursor.fetchone()
+
+        post_id = generate_id("post")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.forum_posts
+            (post_id, thread_id, user_id, content, like_count, is_accepted_answer, is_active)
+            VALUES (%s, %s, %s, %s, 0, FALSE, TRUE)
+            RETURNING post_id, created_at
+        """, (post_id, created_thread["thread_id"], user_id, content.strip()))
+        created_post = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "post_id": created_post["post_id"],
+            "thread_id": created_thread["thread_id"],
+            "media_urls": media_urls or [],
+            "tags": tags or [],
+            "is_public": is_public,
+            "created_at": created_post["created_at"],
+            "message": "Post created successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error creating community post: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def _content_type_for_comment(target_id: str) -> str:
+    """
+    Get the content type of a comment target.
+
+    The database only accepts a fixed set of content types, so a forum post is
+    recorded as a forum post comment.
+    """
+    if str(target_id).startswith("post_"):
+        return "forum_post"
+    if str(target_id).startswith("thread_"):
+        return "forum_thread"
+    if str(target_id).startswith("concept_"):
+        return "concept"
+    if str(target_id).startswith("course_"):
+        return "course"
+    if str(target_id).startswith("path_"):
+        return "learning_path"
+    return "course"
+
+
+def add_community_comment(user_id: int, post_id: str, text: str,
+                           parent_id: Optional[str] = None) -> Dict[str, Any]:
+    """Add a comment to a community post."""
+    if not post_id or not str(post_id).strip():
+        return {"success": False, "error": "post_id is required"}
+
+    if not text or not text.strip():
+        return {"success": False, "error": "Comment text is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT post_id FROM {DB_SCHEMA}.forum_posts
+            WHERE post_id = %s AND is_active = TRUE AND is_deleted = FALSE
+        """, (post_id,))
+        if cursor.fetchone() is None:
+            return {"success": False, "error": "Post not found"}
+
+        comment_id = generate_id("comment")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.content_comments
+            (comment_id, user_id, content_id, content_type, parent_comment_id, content, like_count, is_active)
+            VALUES (%s, %s, %s, %s, %s, %s, 0, TRUE)
+            RETURNING comment_id, created_at
+        """, (comment_id, user_id, post_id, _content_type_for_comment(post_id),
+               parent_id or None, text.strip()))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "comment_id": created["comment_id"],
+            "post_id": post_id,
+            "parent_id": parent_id,
+            "created_at": created["created_at"],
+            "message": "Comment added successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error adding community comment: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_community_comments(post_id: str, limit: int = 20,
+                            offset: int = 0) -> Dict[str, Any]:
+    """Get the comments of a community post."""
+    if not post_id or not str(post_id).strip():
+        return {"success": False, "error": "post_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT c.comment_id, c.content, c.parent_comment_id, c.like_count, c.created_at,
+                   u.username, up.first_name, up.last_name, up.avatar_url
+            FROM {DB_SCHEMA}.content_comments c
+            JOIN {DB_SCHEMA}.users u ON c.user_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE c.content_id = %s AND c.content_type = 'post'
+              AND c.is_active = TRUE AND c.is_deleted = FALSE
+            ORDER BY c.created_at ASC
+            LIMIT %s OFFSET %s
+        """, (post_id, limit, offset))
+        comments = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total FROM {DB_SCHEMA}.content_comments
+            WHERE content_id = %s AND content_type = 'post'
+              AND is_active = TRUE AND is_deleted = FALSE
+        """, (post_id,))
+        total = cursor.fetchone()["total"]
+
+        return {
+            "success": True,
+            "comments": comments,
+            "total": total,
+            "post_id": post_id,
+        }
+    except Exception as error:
+        logger.error(f"Error getting community comments: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_community_posts(user_id: Optional[int] = None, limit: int = 20,
+                        offset: int = 0,
+                        filter_type: str = "all") -> Dict[str, Any]:
+    """
+    Get the community posts.
+
+    The filter selects between every post, the posts of the connections and
+    the posts of the user themselves.
+    """
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        where = "p.is_active = TRUE AND p.is_deleted = FALSE"
+        params = []
+
+        if filter_type == "mine" and user_id:
+            where += " AND p.user_id = %s"
+            params.append(user_id)
+        elif filter_type == "connections" and user_id:
+            where += """
+                AND p.user_id IN (
+                    SELECT connected_user_id FROM {schema}.user_connections
+                    WHERE user_id = %s AND status = 'accepted'
+                )
+            """.format(schema=DB_SCHEMA)
+            params.append(user_id)
+
+        params.extend([limit, offset])
+
+        cursor.execute(f"""
+            SELECT p.post_id, p.thread_id, p.content, p.like_count, p.created_at,
+                   u.username, up.first_name, up.last_name, up.avatar_url
+            FROM {DB_SCHEMA}.forum_posts p
+            JOIN {DB_SCHEMA}.users u ON p.user_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE {where}
+            ORDER BY p.created_at DESC
+            LIMIT %s OFFSET %s
+        """, tuple(params))
+        posts = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total FROM {DB_SCHEMA}.forum_posts p
+            WHERE {where.replace('%s', '%s')}
+        """, tuple(params[:-2]) if params else ())
+        total = cursor.fetchone()["total"]
+
+        return {
+            "success": True,
+            "posts": posts,
+            "total": total,
+            "filter_type": filter_type,
+        }
+    except Exception as error:
+        logger.error(f"Error getting community posts: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_community_feed(user_id: int, cursor: Optional[str] = None,
+                       limit: int = 20) -> Dict[str, Any]:
+    """
+    Get the community feed of a user.
+
+    The feed holds the posts of the user, the posts of the accepted
+    connections and the posts that are not attached to a private thread.
+    """
+    conn = get_db_connection()
+    try:
+        cursor_obj = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        params = [user_id, user_id]
+        cursor_clause = ""
+        if cursor:
+            cursor_clause = "AND p.created_at < %s"
+            params.append(cursor)
+
+        params.append(limit)
+
+        cursor_obj.execute(f"""
+            SELECT p.post_id, p.thread_id, p.content, p.like_count, p.created_at,
+                   u.username, up.first_name, up.last_name, up.avatar_url
+            FROM {DB_SCHEMA}.forum_posts p
+            JOIN {DB_SCHEMA}.users u ON p.user_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE p.is_active = TRUE AND p.is_deleted = FALSE
+              AND (
+                    p.user_id = %s
+                    OR p.user_id IN (
+                        SELECT connected_user_id FROM {DB_SCHEMA}.user_connections
+                        WHERE user_id = %s AND status = 'accepted'
+                    )
+              )
+              {cursor_clause}
+            ORDER BY p.created_at DESC
+            LIMIT %s
+        """, tuple(params))
+        posts = [dict(row) for row in cursor_obj.fetchall()]
+
+        next_cursor = None
+        if posts:
+            next_cursor = posts[-1]["created_at"].isoformat() if posts[-1]["created_at"] else None
+
+        return {
+            "success": True,
+            "posts": posts,
+            "total": len(posts),
+            "cursor": next_cursor,
+            "has_more": len(posts) == limit,
+        }
+    except Exception as error:
+        logger.error(f"Error getting community feed: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_community_users(filter_type: str = "all",
+                        search_query: Optional[str] = None,
+                        limit: int = 20, offset: int = 0) -> Dict[str, Any]:
+    """Get the members of the community."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        where = "u.is_active = TRUE AND u.is_deleted = FALSE"
+        params = []
+
+        if search_query:
+            where += " AND (u.username ILIKE %s OR u.email ILIKE %s)"
+            params.extend([f"%{search_query}%", f"%{search_query}%"])
+
+        if filter_type == "admins":
+            where += " AND u.is_admin = TRUE"
+        elif filter_type == "students":
+            where += " AND u.is_admin = FALSE"
+
+        params.extend([limit, offset])
+
+        cursor.execute(f"""
+            SELECT u.id, u.user_id, u.username, u.email, u.is_admin, u.admin_role,
+                   u.created_at, up.first_name, up.last_name, up.avatar_url, up.bio
+            FROM {DB_SCHEMA}.users u
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE {where}
+            ORDER BY u.created_at DESC
+            LIMIT %s OFFSET %s
+        """, tuple(params))
+        users = [dict(row) for row in cursor.fetchall()]
+
+        return {
+            "success": True,
+            "users": users,
+            "total": len(users),
+            "filter_type": filter_type,
+        }
+    except Exception as error:
+        logger.error(f"Error getting community users: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def _content_type_for_vote(target_type: str, target_id: str) -> str:
+    """
+    Get the content type of a reaction target.
+
+    The database only accepts a fixed set of content types.
+    """
+    mapping = {
+        "post": "forum_post",
+        "forum_post": "forum_post",
+        "thread": "forum_thread",
+        "forum_thread": "forum_thread",
+        "comment": "content_comment",
+        "content_comment": "content_comment",
+        "peer_review_feedback": "peer_review_feedback",
+    }
+
+    if target_type in mapping:
+        return mapping[target_type]
+
+    return _content_type_for_comment(target_id)
+
+
+def toggle_reaction(user_id: int, target_id: str, target_type: str,
+                    reaction_type: str = "like") -> Dict[str, Any]:
+    """
+    Toggle a reaction on a piece of content.
+
+    A second call with the same reaction removes it.
+    """
+    if not target_id or not str(target_id).strip():
+        return {"success": False, "error": "target_id is required"}
+
+    vote_type = 1 if reaction_type in ("like", "upvote", "1") else -1
+    content_type = _content_type_for_vote(target_type, target_id)
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT upvote_id FROM {DB_SCHEMA}.content_upvotes
+            WHERE user_id = %s AND content_id = %s AND content_type = %s
+        """, (user_id, target_id, content_type))
+        existing = cursor.fetchone()
+
+        if existing:
+            cursor.execute(f"""
+                DELETE FROM {DB_SCHEMA}.content_upvotes WHERE upvote_id = %s
+            """, (existing["upvote_id"],))
+            conn.commit()
+            return {
+                "success": True,
+                "reaction": "removed",
+                "reaction_type": reaction_type,
+                "target_id": target_id,
+                "target_type": target_type,
+                "active": False,
+            }
+
+        upvote_id = generate_id("upvote")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.content_upvotes
+            (upvote_id, user_id, content_id, content_type, vote_type)
+            VALUES (%s, %s, %s, %s, %s)
+            RETURNING upvote_id
+        """, (upvote_id, user_id, target_id, content_type, vote_type))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "reaction": "added",
+            "reaction_type": reaction_type,
+            "upvote_id": created["upvote_id"],
+            "target_id": target_id,
+            "target_type": target_type,
+            "active": True,
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error toggling reaction: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_trending_content(category: Optional[str] = None,
+                         limit: int = 20) -> Dict[str, Any]:
+    """Get the content with the most engagement."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        params = []
+        category_clause = ""
+        if category:
+            category_clause = "AND c.category = %s"
+            params.append(category)
+
+        params.append(limit)
+
+        cursor.execute(f"""
+            SELECT c.concept_id, c.name, c.category, c.difficulty_level, c.description,
+                   COUNT(DISTINCT cm.comment_id) AS comment_count,
+                   COUNT(DISTINCT cu.upvote_id) AS vote_count
+            FROM {DB_SCHEMA}.concepts c
+            LEFT JOIN {DB_SCHEMA}.content_comments cm
+                   ON cm.content_id = c.concept_id AND cm.content_type = 'concept'
+                      AND cm.is_active = TRUE AND cm.is_deleted = FALSE
+            LEFT JOIN {DB_SCHEMA}.content_upvotes cu
+                   ON cu.content_id = c.concept_id AND cu.content_type = 'concept'
+            WHERE c.is_deleted = FALSE {category_clause}
+            GROUP BY c.concept_id, c.name, c.category, c.difficulty_level, c.description
+            ORDER BY (COUNT(DISTINCT cm.comment_id) + COUNT(DISTINCT cu.upvote_id)) DESC
+            LIMIT %s
+        """, tuple(params))
+        trending = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total_posts FROM {DB_SCHEMA}.forum_posts
+            WHERE is_active = TRUE AND is_deleted = FALSE
+        """)
+        total_posts = cursor.fetchone()["total_posts"]
+
+        for entry in trending:
+            entry["post_count"] = 0
+
+        return {
+            "success": True,
+            "trending": trending,
+            "total": len(trending),
+            "total_posts": total_posts,
+            "category": category,
+        }
+    except Exception as error:
+        logger.error(f"Error getting trending content: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_community_analytics(timeframe: str = "week",
+                            user_id: Optional[int] = None) -> Dict[str, Any]:
+    """Get the activity numbers of the community."""
+    intervals = {
+        "day": 1,
+        "week": 7,
+        "month": 30,
+        "year": 365,
+    }
+    interval = intervals.get(timeframe, intervals["week"])
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        # The interval is interpolated because it comes from a fixed set of
+        # values. Only the user filter uses a placeholder.
+        params = []
+        user_clause = ""
+        if user_id:
+            user_clause = "AND user_id = %s"
+            params.append(user_id)
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total_posts FROM {DB_SCHEMA}.forum_posts
+            WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '{interval} days' {user_clause}
+        """, tuple(params))
+        total_posts = cursor.fetchone()["total_posts"]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total_comments FROM {DB_SCHEMA}.content_comments
+            WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '{interval} days'
+        """)
+        total_comments = cursor.fetchone()["total_comments"]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total_users FROM {DB_SCHEMA}.users
+            WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '{interval} days'
+        """)
+        total_users = cursor.fetchone()["total_users"]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total_reactions FROM {DB_SCHEMA}.content_upvotes
+            WHERE created_at >= CURRENT_TIMESTAMP - INTERVAL '{interval} days'
+        """)
+        total_reactions = cursor.fetchone()["total_reactions"]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total_members FROM {DB_SCHEMA}.users
+            WHERE is_active = TRUE AND is_deleted = FALSE
+        """)
+        total_members = cursor.fetchone()["total_members"]
+
+        return {
+            "success": True,
+            "analytics": {
+                "timeframe": timeframe,
+                "total_posts": total_posts,
+                "total_comments": total_comments,
+                "total_users": total_users,
+                "total_members": total_members,
+                "total_reactions": total_reactions,
+                "engagement_rate": round(total_reactions / total_members, 2) if total_members else 0,
+            },
+        }
+    except Exception as error:
+        logger.error(f"Error getting community analytics: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+def get_thread_messages(thread_id: str, limit: int = 50,
+                        offset: int = 0) -> Dict[str, Any]:
+    """
+    Get the messages of a discussion thread.
+
+    The messages are the posts that belong to the thread, ordered by the time
+    they were written.
+    """
+    if not thread_id or not str(thread_id).strip():
+        return {"success": False, "error": "thread_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT t.thread_id, t.title, t.content AS thread_content,
+                   t.view_count, t.reply_count, t.created_at
+            FROM {DB_SCHEMA}.forum_threads t
+            WHERE t.thread_id = %s AND t.is_active = TRUE AND t.is_deleted = FALSE
+        """, (thread_id,))
+        thread = cursor.fetchone()
+
+        if thread is None:
+            return {"success": False, "error": "Thread not found"}
+
+        cursor.execute(f"""
+            SELECT p.post_id, p.content, p.like_count, p.is_accepted_answer,
+                   p.created_at, u.username, up.first_name, up.last_name, up.avatar_url
+            FROM {DB_SCHEMA}.forum_posts p
+            JOIN {DB_SCHEMA}.users u ON p.user_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE p.thread_id = %s AND p.is_active = TRUE AND p.is_deleted = FALSE
+            ORDER BY p.created_at ASC
+            LIMIT %s OFFSET %s
+        """, (thread_id, limit, offset))
+        messages = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total FROM {DB_SCHEMA}.forum_posts
+            WHERE thread_id = %s AND is_active = TRUE AND is_deleted = FALSE
+        """, (thread_id,))
+        total = cursor.fetchone()["total"]
+
+        return {
+            "success": True,
+            "thread": dict(thread),
+            "messages": messages,
+            "total": total,
+            "thread_id": thread_id,
+        }
+    except Exception as error:
+        logger.error(f"Error getting thread messages: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+# ==============================================================================
+# COMMUNITY FOLLOWING AND REACTIONS
+# ==============================================================================
+
+
+def follow_user(user_id: int, target_user_id: int) -> Dict[str, Any]:
+    """
+    Follow another user.
+
+    A second call with the same target is accepted and does not create a
+    duplicate connection.
+    """
+    if target_user_id is None:
+        return {"success": False, "error": "target_user_id is required"}
+
+    if int(target_user_id) == int(user_id):
+        return {"success": False, "error": "A user cannot follow themselves"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT 1 FROM {DB_SCHEMA}.users
+            WHERE id = %s AND is_active = TRUE AND is_deleted = FALSE
+        """, (target_user_id,))
+        if cursor.fetchone() is None:
+            return {"success": False, "error": "User not found"}
+
+        cursor.execute(f"""
+            SELECT connection_id, status FROM {DB_SCHEMA}.user_connections
+            WHERE user_id = %s AND connected_user_id = %s
+        """, (user_id, target_user_id))
+        existing = cursor.fetchone()
+
+        if existing:
+            cursor.execute(f"""
+                UPDATE {DB_SCHEMA}.user_connections
+                SET status = 'accepted', updated_at = CURRENT_TIMESTAMP
+                WHERE connection_id = %s
+            """, (existing["connection_id"],))
+            conn.commit()
+            return {
+                "success": True,
+                "following": True,
+                "connection_id": existing["connection_id"],
+                "target_user_id": target_user_id,
+                "message": "Already following this user",
+            }
+
+        connection_id = generate_id("conn")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.user_connections
+            (connection_id, user_id, connected_user_id, status)
+            VALUES (%s, %s, %s, 'accepted')
+            RETURNING connection_id
+        """, (connection_id, user_id, target_user_id))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "following": True,
+            "connection_id": created["connection_id"],
+            "target_user_id": target_user_id,
+            "message": "User followed successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error following user: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def unfollow_user(user_id: int, target_user_id: int) -> Dict[str, Any]:
+    """Stop following another user."""
+    if target_user_id is None:
+        return {"success": False, "error": "target_user_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT connection_id FROM {DB_SCHEMA}.user_connections
+            WHERE user_id = %s AND connected_user_id = %s
+        """, (user_id, target_user_id))
+        existing = cursor.fetchone()
+
+        if existing is None:
+            return {
+                "success": True,
+                "following": False,
+                "target_user_id": target_user_id,
+                "message": "Not following this user",
+            }
+
+        cursor.execute(f"""
+            UPDATE {DB_SCHEMA}.user_connections
+            SET status = 'blocked', updated_at = CURRENT_TIMESTAMP
+            WHERE connection_id = %s
+        """, (existing["connection_id"],))
+        conn.commit()
+
+        return {
+            "success": True,
+            "following": False,
+            "connection_id": existing["connection_id"],
+            "target_user_id": target_user_id,
+            "message": "User unfollowed successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error unfollowing user: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def check_follow_status(user_id: int, target_user_id: int) -> Dict[str, Any]:
+    """Check whether a user follows another user."""
+    if target_user_id is None:
+        return {"success": False, "error": "target_user_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT status FROM {DB_SCHEMA}.user_connections
+            WHERE user_id = %s AND connected_user_id = %s
+        """, (user_id, target_user_id))
+        row = cursor.fetchone()
+
+        following = bool(row and row["status"] == "accepted")
+
+        return {
+            "success": True,
+            "following": following,
+            "status": row["status"] if row else None,
+            "target_user_id": target_user_id,
+        }
+    except Exception as error:
+        logger.error(f"Error checking follow status: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_followers(user_id: int, limit: int = 50, offset: int = 0) -> Dict[str, Any]:
+    """Get the users that follow a user."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT u.id, u.user_id, u.username, up.first_name, up.last_name, up.avatar_url,
+                   uc.created_at
+            FROM {DB_SCHEMA}.user_connections uc
+            JOIN {DB_SCHEMA}.users u ON uc.user_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE uc.connected_user_id = %s AND uc.status = 'accepted'
+            ORDER BY uc.created_at DESC
+            LIMIT %s OFFSET %s
+        """, (user_id, limit, offset))
+        followers = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total FROM {DB_SCHEMA}.user_connections
+            WHERE connected_user_id = %s AND status = 'accepted'
+        """, (user_id,))
+        total = cursor.fetchone()["total"]
+
+        return {
+            "success": True,
+            "followers": followers,
+            "total": total,
+            "user_id": user_id,
+        }
+    except Exception as error:
+        logger.error(f"Error getting followers: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_following(user_id: int, limit: int = 50, offset: int = 0) -> Dict[str, Any]:
+    """Get the users that a user follows."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT u.id, u.user_id, u.username, up.first_name, up.last_name, up.avatar_url,
+                   uc.created_at
+            FROM {DB_SCHEMA}.user_connections uc
+            JOIN {DB_SCHEMA}.users u ON uc.connected_user_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE uc.user_id = %s AND uc.status = 'accepted'
+            ORDER BY uc.created_at DESC
+            LIMIT %s OFFSET %s
+        """, (user_id, limit, offset))
+        following = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total FROM {DB_SCHEMA}.user_connections
+            WHERE user_id = %s AND status = 'accepted'
+        """, (user_id,))
+        total = cursor.fetchone()["total"]
+
+        return {
+            "success": True,
+            "following": following,
+            "total": total,
+            "user_id": user_id,
+        }
+    except Exception as error:
+        logger.error(f"Error getting following: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_reactions(target_id: str, target_type: str,
+                  limit: int = 50, offset: int = 0) -> Dict[str, Any]:
+    """Get the reactions of a piece of content."""
+    if not target_id or not str(target_id).strip():
+        return {"success": False, "error": "target_id is required"}
+
+    content_type = _content_type_for_vote(target_type, target_id)
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT cu.upvote_id, cu.vote_type, cu.created_at,
+                   u.username, up.first_name, up.last_name, up.avatar_url
+            FROM {DB_SCHEMA}.content_upvotes cu
+            JOIN {DB_SCHEMA}.users u ON cu.user_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE cu.content_id = %s AND cu.content_type = %s
+            ORDER BY cu.created_at DESC
+            LIMIT %s OFFSET %s
+        """, (target_id, content_type, limit, offset))
+        reactions = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total,
+                   COALESCE(SUM(CASE WHEN vote_type = 1 THEN 1 ELSE 0 END), 0) AS likes,
+                   COALESCE(SUM(CASE WHEN vote_type = -1 THEN 1 ELSE 0 END), 0) AS dislikes
+            FROM {DB_SCHEMA}.content_upvotes
+            WHERE content_id = %s AND content_type = %s
+        """, (target_id, content_type))
+        counts = cursor.fetchone()
+
+        return {
+            "success": True,
+            "reactions": reactions,
+            "total": counts["total"],
+            "likes": counts["likes"],
+            "dislikes": counts["dislikes"],
+            "target_id": target_id,
+            "target_type": target_type,
+        }
+    except Exception as error:
+        logger.error(f"Error getting reactions: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+# ==============================================================================
+# DIRECT MESSAGES
+# ==============================================================================
+
+
+def get_message_threads(user_id: int, limit: int = 50,
+                        offset: int = 0) -> Dict[str, Any]:
+    """Get the direct message threads of a user."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT u.id, u.user_id, u.username, up.first_name, up.last_name, up.avatar_url,
+                   MAX(dm.created_at) AS last_message_at,
+                   COUNT(dm.message_id) AS message_count
+            FROM {DB_SCHEMA}.direct_messages dm
+            JOIN {DB_SCHEMA}.users u
+                   ON u.id = CASE WHEN dm.sender_id = %(user_id)s
+                                 THEN dm.recipient_id ELSE dm.sender_id END
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE dm.sender_id = %(user_id)s OR dm.recipient_id = %(user_id)s
+            GROUP BY u.id, u.user_id, u.username, up.first_name, up.last_name, up.avatar_url
+            ORDER BY last_message_at DESC
+            LIMIT %(limit)s OFFSET %(offset)s
+        """, {"user_id": user_id, "limit": limit, "offset": offset})
+        threads = [dict(row) for row in cursor.fetchall()]
+
+        return {
+            "success": True,
+            "threads": threads,
+            "total": len(threads),
+        }
+    except Exception as error:
+        logger.error(f"Error getting message threads: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_messages_with_user(user_id: int, recipient_id: int, limit: int = 50,
+                           offset: int = 0) -> Dict[str, Any]:
+    """Get the direct messages exchanged with another user."""
+    if recipient_id is None:
+        return {"success": False, "error": "recipient_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT dm.message_id, dm.content, dm.is_read, dm.read_at, dm.created_at,
+                   dm.sender_id, u.username, up.first_name, up.last_name, up.avatar_url
+            FROM {DB_SCHEMA}.direct_messages dm
+            JOIN {DB_SCHEMA}.users u ON dm.sender_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE (dm.sender_id = %s AND dm.recipient_id = %s)
+               OR (dm.sender_id = %s AND dm.recipient_id = %s)
+            ORDER BY dm.created_at ASC
+            LIMIT %s OFFSET %s
+        """, (user_id, recipient_id, recipient_id, user_id, limit, offset))
+        messages = [dict(row) for row in cursor.fetchall()]
+
+        return {
+            "success": True,
+            "messages": messages,
+            "total": len(messages),
+            "recipient_id": recipient_id,
+        }
+    except Exception as error:
+        logger.error(f"Error getting messages with user: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def send_direct_message(user_id: int, recipient_id: int,
+                         content: str) -> Dict[str, Any]:
+    """Send a direct message to another user."""
+    if recipient_id is None:
+        return {"success": False, "error": "recipient_id is required"}
+
+    if not content or not content.strip():
+        return {"success": False, "error": "Message content is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT id FROM {DB_SCHEMA}.users
+            WHERE id = %s AND is_active = TRUE AND is_deleted = FALSE
+        """, (recipient_id,))
+        if cursor.fetchone() is None:
+            return {"success": False, "error": "Recipient not found"}
+
+        message_id = generate_id("dm")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.direct_messages
+            (message_id, sender_id, recipient_id, content, is_read)
+            VALUES (%s, %s, %s, %s, FALSE)
+            RETURNING message_id, created_at
+        """, (message_id, user_id, recipient_id, content.strip()))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "message_id": created["message_id"],
+            "recipient_id": recipient_id,
+            "created_at": created["created_at"],
+            "message": "Message sent successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error sending direct message: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+# ==============================================================================
+# STUDY GROUPS
+# ==============================================================================
+
+
+def create_study_group_event(user_id: int, group_id: str, title: str,
+                             description: str = "", event_time: str = "",
+                             duration_minutes: int = 60) -> Dict[str, Any]:
+    """Schedule an event for a study group."""
+    if not group_id or not str(group_id).strip():
+        return {"success": False, "error": "group_id is required"}
+
+    if not title or not str(title).strip():
+        return {"success": False, "error": "title is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT group_id FROM {DB_SCHEMA}.study_groups
+            WHERE group_id = %s AND is_active = TRUE AND is_deleted = FALSE
+        """, (group_id,))
+        if cursor.fetchone() is None:
+            return {"success": False, "error": "Study group not found"}
+
+        cursor.execute(f"""
+            SELECT 1 FROM {DB_SCHEMA}.study_group_members
+            WHERE group_id = %s AND user_id = %s
+        """, (group_id, user_id))
+        if cursor.fetchone() is None:
+            return {"success": False, "error": "Only group members can create events"}
+
+        event_id = generate_id("event")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.study_group_events
+            (event_id, group_id, title, description, event_time, duration_minutes, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            RETURNING event_id, created_at
+        """, (event_id, group_id, title.strip(), description or None,
+              event_time or datetime.utcnow().isoformat(), duration_minutes, user_id))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "event_id": created["event_id"],
+            "group_id": group_id,
+            "title": title,
+            "event_time": event_time,
+            "duration_minutes": duration_minutes,
+            "created_at": created["created_at"],
+            "message": "Study group event created successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error creating study group event: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_study_group_events(group_id: str, limit: int = 20,
+                           offset: int = 0) -> Dict[str, Any]:
+    """Get the events of a study group."""
+    if not group_id or not str(group_id).strip():
+        return {"success": False, "error": "group_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT e.event_id, e.group_id, e.title, e.description, e.event_time,
+                   e.duration_minutes, e.is_cancelled, e.created_at,
+                   u.username, up.first_name, up.last_name
+            FROM {DB_SCHEMA}.study_group_events e
+            JOIN {DB_SCHEMA}.users u ON e.created_by = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE e.group_id = %s
+            ORDER BY e.event_time ASC
+            LIMIT %s OFFSET %s
+        """, (group_id, limit, offset))
+        events = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total FROM {DB_SCHEMA}.study_group_events
+            WHERE group_id = %s
+        """, (group_id,))
+        total = cursor.fetchone()["total"]
+
+        return {
+            "success": True,
+            "events": events,
+            "total": total,
+            "group_id": group_id,
+        }
+    except Exception as error:
+        logger.error(f"Error getting study group events: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_study_group_members(group_id: str, limit: int = 50,
+                           offset: int = 0) -> Dict[str, Any]:
+    """Get the members of a study group."""
+    if not group_id or not str(group_id).strip():
+        return {"success": False, "error": "group_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT m.membership_id, m.role, m.joined_at, m.last_active_at,
+                   u.id, u.user_id, u.username, up.first_name, up.last_name, up.avatar_url
+            FROM {DB_SCHEMA}.study_group_members m
+            JOIN {DB_SCHEMA}.users u ON m.user_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE m.group_id = %s
+            ORDER BY m.joined_at ASC
+            LIMIT %s OFFSET %s
+        """, (group_id, limit, offset))
+        members = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total FROM {DB_SCHEMA}.study_group_members
+            WHERE group_id = %s
+        """, (group_id,))
+        total = cursor.fetchone()["total"]
+
+        return {
+            "success": True,
+            "members": members,
+            "total": total,
+            "group_id": group_id,
+        }
+    except Exception as error:
+        logger.error(f"Error getting study group members: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def invite_to_study_group(inviter_id: int, group_id: str,
+                          invitee_id: int) -> Dict[str, Any]:
+    """
+    Invite a user to a study group.
+
+    The invitation is recorded as a membership with the role of an invitee, so
+    the group roster shows who was invited.
+    """
+    if not group_id or not str(group_id).strip():
+        return {"success": False, "error": "group_id is required"}
+
+    if invitee_id is None:
+        return {"success": False, "error": "invitee_id is required"}
+
+    if int(invitee_id) == int(inviter_id):
+        return {"success": False, "error": "A user cannot invite themselves"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT group_id, max_members FROM {DB_SCHEMA}.study_groups
+            WHERE group_id = %s AND is_active = TRUE AND is_deleted = FALSE
+        """, (group_id,))
+        group = cursor.fetchone()
+
+        if group is None:
+            return {"success": False, "error": "Study group not found"}
+
+        cursor.execute(f"""
+            SELECT 1 FROM {DB_SCHEMA}.users
+            WHERE id = %s AND is_active = TRUE AND is_deleted = FALSE
+        """, (invitee_id,))
+        if cursor.fetchone() is None:
+            return {"success": False, "error": "Invitee not found"}
+
+        cursor.execute(f"""
+            SELECT 1 FROM {DB_SCHEMA}.study_group_members
+            WHERE group_id = %s AND user_id = %s
+        """, (group_id, invitee_id))
+        if cursor.fetchone() is not None:
+            return {
+                "success": True,
+                "invited": False,
+                "group_id": group_id,
+                "invitee_id": invitee_id,
+                "message": "This user is already a member of the group",
+            }
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total FROM {DB_SCHEMA}.study_group_members
+            WHERE group_id = %s
+        """, (group_id,))
+        member_count = cursor.fetchone()["total"]
+
+        max_members = group.get("max_members") or 0
+        if max_members and member_count >= max_members:
+            return {"success": False, "error": "The study group is full"}
+
+        membership_id = generate_id("member")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.study_group_members
+            (membership_id, group_id, user_id, role, joined_at)
+            VALUES (%s, %s, %s, 'member', CURRENT_TIMESTAMP)
+            RETURNING membership_id
+        """, (membership_id, group_id, invitee_id))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "invited": True,
+            "membership_id": created["membership_id"],
+            "group_id": group_id,
+            "invitee_id": invitee_id,
+            "inviter_id": inviter_id,
+            "message": "User invited to the study group successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error inviting to study group: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def leave_study_group(user_id: int, group_id: str) -> Dict[str, Any]:
+    """Leave a study group."""
+    if not group_id or not str(group_id).strip():
+        return {"success": False, "error": "group_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT membership_id FROM {DB_SCHEMA}.study_group_members
+            WHERE group_id = %s AND user_id = %s
+        """, (group_id, user_id))
+        existing = cursor.fetchone()
+
+        if existing is None:
+            return {
+                "success": True,
+                "left": False,
+                "group_id": group_id,
+                "message": "Not a member of this study group",
+            }
+
+        cursor.execute(f"""
+            DELETE FROM {DB_SCHEMA}.study_group_members WHERE membership_id = %s
+        """, (existing["membership_id"],))
+        conn.commit()
+
+        return {
+            "success": True,
+            "left": True,
+            "group_id": group_id,
+            "message": "Study group left successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error leaving study group: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+# ==============================================================================
+# MENTORSHIP
+# ==============================================================================
+
+
+def get_mentors(limit: int = 20, offset: int = 0) -> Dict[str, Any]:
+    """Get the mentors that are available."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT mp.user_id AS mentor_user_id, mp.expertise_areas, mp.years_experience,
+                   mp.teaching_style, mp.bio, mp.availability_hours, mp.max_mentees,
+                   mp.current_mentees_count, mp.total_sessions_completed, mp.average_rating,
+                   u.username, up.first_name, up.last_name, up.avatar_url
+            FROM {DB_SCHEMA}.mentorship_profiles mp
+            JOIN {DB_SCHEMA}.users u ON mp.user_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE mp.is_available = TRUE AND mp.is_deleted = FALSE
+              AND u.is_active = TRUE AND u.is_deleted = FALSE
+            ORDER BY mp.average_rating DESC NULLS LAST, mp.years_experience DESC
+            LIMIT %s OFFSET %s
+        """, (limit, offset))
+        mentors = [dict(row) for row in cursor.fetchall()]
+
+        return {
+            "success": True,
+            "mentors": mentors,
+            "total": len(mentors),
+        }
+    except Exception as error:
+        logger.error(f"Error getting mentors: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_my_mentor_requests(user_id: int, status: str = "",
+                            limit: int = 20, offset: int = 0) -> Dict[str, Any]:
+    """Get the mentorship requests that a user sent."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        where = "mr.mentee_id = %s"
+        params = [user_id]
+
+        if status:
+            where += " AND mr.status = %s"
+            params.append(status)
+
+        params.extend([limit, offset])
+
+        cursor.execute(f"""
+            SELECT mr.request_id, mr.mentor_id, mr.status, mr.topic, mr.goals,
+                   mr.preferred_schedule, mr.message, mr.requested_at, mr.responded_at,
+                   u.username AS mentor_username, up.first_name AS mentor_first_name,
+                   up.last_name AS mentor_last_name
+            FROM {DB_SCHEMA}.mentorship_requests mr
+            JOIN {DB_SCHEMA}.users u ON mr.mentor_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE {where}
+            ORDER BY mr.requested_at DESC
+            LIMIT %s OFFSET %s
+        """, tuple(params))
+        requests = [dict(row) for row in cursor.fetchall()]
+
+        return {
+            "success": True,
+            "requests": requests,
+            "total": len(requests),
+            "status": status,
+        }
+    except Exception as error:
+        logger.error(f"Error getting own mentor requests: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_received_mentor_requests(mentor_id: int, status: str = "",
+                                 limit: int = 20, offset: int = 0) -> Dict[str, Any]:
+    """Get the mentorship requests that a mentor received."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        where = "mr.mentor_id = %s"
+        params = [mentor_id]
+
+        if status:
+            where += " AND mr.status = %s"
+            params.append(status)
+
+        params.extend([limit, offset])
+
+        cursor.execute(f"""
+            SELECT mr.request_id, mr.mentee_id, mr.status, mr.topic, mr.goals,
+                   mr.preferred_schedule, mr.message, mr.requested_at, mr.responded_at,
+                   u.username AS mentee_username, up.first_name AS mentee_first_name,
+                   up.last_name AS mentee_last_name
+            FROM {DB_SCHEMA}.mentorship_requests mr
+            JOIN {DB_SCHEMA}.users u ON mr.mentee_id = u.id
+            LEFT JOIN {DB_SCHEMA}.user_profile up ON u.id = up.user_id
+            WHERE {where}
+            ORDER BY mr.requested_at DESC
+            LIMIT %s OFFSET %s
+        """, tuple(params))
+        requests = [dict(row) for row in cursor.fetchall()]
+
+        return {
+            "success": True,
+            "requests": requests,
+            "total": len(requests),
+            "status": status,
+        }
+    except Exception as error:
+        logger.error(f"Error getting received mentor requests: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+# ==============================================================================
+# PEER REVIEW
+# ==============================================================================
+
+
+def accept_review_assignment(user_id: int, assignment_id: str) -> Dict[str, Any]:
+    """Accept a peer review assignment."""
+    if not assignment_id or not str(assignment_id).strip():
+        return {"success": False, "error": "assignment_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT assignment_id, status, reviewer_id FROM {DB_SCHEMA}.peer_review_assignments
+            WHERE assignment_id = %s
+        """, (assignment_id,))
+        assignment = cursor.fetchone()
+
+        if assignment is None:
+            return {"success": False, "error": "Assignment not found"}
+
+        if int(assignment["reviewer_id"]) != int(user_id):
+            return {"success": False, "error": "This assignment belongs to another reviewer"}
+
+        if assignment["status"] not in ("assigned", "declined"):
+            return {
+                "success": False,
+                "error": f"Assignment cannot be accepted from status '{assignment['status']}'",
+            }
+
+        cursor.execute(f"""
+            UPDATE {DB_SCHEMA}.peer_review_assignments
+            SET status = 'in_progress', assigned_at = CURRENT_TIMESTAMP
+            WHERE assignment_id = %s
+            RETURNING assignment_id, status
+        """, (assignment_id,))
+        updated = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "assignment_id": updated["assignment_id"],
+            "status": updated["status"],
+            "message": "Review assignment accepted successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error accepting review assignment: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def complete_review_assignment(user_id: int, assignment_id: str,
+                              review_content: str, rating: int = 0,
+                              feedback: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """
+    Complete a peer review assignment.
+
+    The review is stored with the feedback and the assignment is closed.
+    """
+    if not assignment_id or not str(assignment_id).strip():
+        return {"success": False, "error": "assignment_id is required"}
+
+    feedback = feedback or {}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT assignment_id, status, reviewer_id, submission_id
+            FROM {DB_SCHEMA}.peer_review_assignments
+            WHERE assignment_id = %s
+        """, (assignment_id,))
+        assignment = cursor.fetchone()
+
+        if assignment is None:
+            return {"success": False, "error": "Assignment not found"}
+
+        if int(assignment["reviewer_id"]) != int(user_id):
+            return {"success": False, "error": "This assignment belongs to another reviewer"}
+
+        feedback_id = generate_id("feedback")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.peer_review_feedback
+            (feedback_id, assignment_id, submission_id, reviewer_id, overall_rating,
+             strengths, improvements, comments, is_approved)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, TRUE)
+            RETURNING feedback_id, created_at
+        """, (feedback_id, assignment_id, assignment["submission_id"], user_id,
+              rating or None,
+              feedback.get("strengths"),
+              feedback.get("improvements"),
+              review_content or feedback.get("comments")))
+        created = cursor.fetchone()
+
+        cursor.execute(f"""
+            UPDATE {DB_SCHEMA}.peer_review_assignments
+            SET status = 'completed', completed_at = CURRENT_TIMESTAMP
+            WHERE assignment_id = %s
+            RETURNING status
+        """, (assignment_id,))
+        updated = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "feedback_id": created["feedback_id"],
+            "assignment_id": assignment_id,
+            "status": updated["status"],
+            "rating": rating,
+            "created_at": created["created_at"],
+            "message": "Review completed successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error completing review assignment: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+# ==============================================================================
+# MODERATION
+# ==============================================================================
+
+
+def dismiss_moderation_report(moderator_id: int, report_id: str,
+                              reason: str = "") -> Dict[str, Any]:
+    """Dismiss a report that is held in the moderation queue."""
+    if not report_id or not str(report_id).strip():
+        return {"success": False, "error": "report_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT queue_id, content_id, content_type, report_id, status
+            FROM {DB_SCHEMA}.moderation_queue
+            WHERE queue_id = %s
+        """, (report_id,))
+        queued = cursor.fetchone()
+
+        if queued is None:
+            cursor.execute(f"""
+                SELECT queue_id, content_id, content_type, report_id, status
+                FROM {DB_SCHEMA}.moderation_queue
+                WHERE report_id::text = %s
+            """, (report_id,))
+            queued = cursor.fetchone()
+
+        if queued is None:
+            return {"success": False, "error": "Report not found"}
+
+        cursor.execute(f"""
+            UPDATE {DB_SCHEMA}.moderation_queue
+            SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP,
+                resolution_summary = %s
+            WHERE queue_id = %s
+            RETURNING queue_id, status
+        """, (reason or "Dismissed by a moderator", queued["queue_id"]))
+        updated = cursor.fetchone()
+
+        action_id = generate_id("mod")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.moderation_actions
+            (action_id, moderator_id, content_id, content_type, action_type, reason, notes)
+            VALUES (%s, %s, %s, %s, 'report_dismissed', %s, %s)
+            RETURNING action_id
+        """, (action_id, moderator_id, queued["content_id"], queued["content_type"],
+              reason or "Dismissed by a moderator", reason or None))
+        action = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "queue_id": updated["queue_id"],
+            "status": updated["status"],
+            "action_id": action["action_id"],
+            "report_id": report_id,
+            "message": "Report dismissed successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error dismissing moderation report: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
