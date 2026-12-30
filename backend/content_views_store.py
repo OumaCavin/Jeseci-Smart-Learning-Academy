@@ -294,8 +294,11 @@ class ContentViewsStore:
             try:
                 cursor = conn.cursor()
 
-                # First update the period aggregations
+                # First update the period aggregations. The statement has to be
+                # committed, otherwise the transaction stays open and blocks the
+                # writers of the table.
                 self._update_period_aggregations(cursor)
+                conn.commit()
 
                 # Query based on period
                 if period == "today":
@@ -336,6 +339,9 @@ class ContentViewsStore:
                     """, (content_type, limit))
 
                 rows = cursor.fetchall()
+                # Close the read transaction, otherwise the connection keeps an
+                # open snapshot that blocks the maintenance of the table.
+                conn.commit()
                 popular = []
                 for row in rows:
                     period_views = row[5] if len(row) > 5 else row[2]
@@ -417,6 +423,9 @@ class ContentViewsStore:
                 """, (content_id, content_type))
 
                 row = cursor.fetchone()
+                # Close the read transaction, otherwise the connection keeps an
+                # open snapshot that blocks the maintenance of the table.
+                conn.commit()
                 if row is None:
                     return {
                         "content_id": content_id,
@@ -565,3 +574,342 @@ def get_all_views_summary() -> List[Dict[str, Any]]:
         List of all content with view statistics
     """
     return content_views_store.get_all_content_view_summary()
+
+
+# ==============================================================================
+# SAVED, LIKED AND SHARED CONTENT
+# ==============================================================================
+
+
+def _new_id(prefix: str) -> str:
+    """Generate a unique identifier with a prefix."""
+    import uuid
+
+    unique_id = str(uuid.uuid4().hex[:12])
+    return f"{prefix}_{unique_id}" if prefix else unique_id
+
+
+def save_content(user_id: int, content_id: str, content_type: str = "course",
+                 collection_id: str = "") -> Dict[str, Any]:
+    """
+    Save a piece of content for later.
+
+    Saving the same content twice keeps the first entry.
+    """
+    if not content_id or not str(content_id).strip():
+        return {"success": False, "error": "content_id is required"}
+
+    conn = content_views_store._get_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT save_id FROM {DB_SCHEMA}.content_saves
+            WHERE user_id = %s AND content_id = %s AND content_type = %s
+        """, (user_id, content_id, content_type))
+        existing = cursor.fetchone()
+
+        if existing:
+            return {
+                "success": True,
+                "saved": True,
+                "save_id": existing["save_id"],
+                "content_id": content_id,
+                "content_type": content_type,
+                "message": "Content already saved",
+            }
+
+        save_id = _new_id("save")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.content_saves
+            (save_id, user_id, content_id, content_type, collection_id, created_at)
+            VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+            RETURNING save_id, created_at
+        """, (save_id, user_id, content_id, content_type, collection_id or None))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "saved": True,
+            "save_id": created["save_id"],
+            "content_id": content_id,
+            "content_type": content_type,
+            "collection_id": collection_id or None,
+            "created_at": created["created_at"],
+            "message": "Content saved successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error saving content: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def unsave_content(user_id: int, content_id: str,
+                    content_type: str = "course") -> Dict[str, Any]:
+    """Remove a piece of content from the saved items."""
+    if not content_id or not str(content_id).strip():
+        return {"success": False, "error": "content_id is required"}
+
+    conn = content_views_store._get_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT save_id FROM {DB_SCHEMA}.content_saves
+            WHERE user_id = %s AND content_id = %s AND content_type = %s
+        """, (user_id, content_id, content_type))
+        existing = cursor.fetchone()
+
+        if existing is None:
+            return {
+                "success": True,
+                "saved": False,
+                "content_id": content_id,
+                "content_type": content_type,
+                "message": "Content was not saved",
+            }
+
+        cursor.execute(f"""
+            DELETE FROM {DB_SCHEMA}.content_saves WHERE save_id = %s
+        """, (existing["save_id"],))
+        conn.commit()
+
+        return {
+            "success": True,
+            "saved": False,
+            "content_id": content_id,
+            "content_type": content_type,
+            "message": "Content removed from the saved items",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error removing saved content: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def toggle_content_save(user_id: int, content_id: str,
+                        content_type: str = "course") -> Dict[str, Any]:
+    """Save a piece of content, or remove it when it is already saved."""
+    if not content_id or not str(content_id).strip():
+        return {"success": False, "error": "content_id is required"}
+
+    conn = content_views_store._get_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT save_id FROM {DB_SCHEMA}.content_saves
+            WHERE user_id = %s AND content_id = %s AND content_type = %s
+        """, (user_id, content_id, content_type))
+        existing = cursor.fetchone()
+
+        if existing:
+            cursor.execute(f"""
+                DELETE FROM {DB_SCHEMA}.content_saves WHERE save_id = %s
+            """, (existing["save_id"],))
+            conn.commit()
+            return {
+                "success": True,
+                "saved": False,
+                "content_id": content_id,
+                "content_type": content_type,
+                "message": "Content removed from the saved items",
+            }
+
+        save_id = _new_id("save")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.content_saves
+            (save_id, user_id, content_id, content_type, created_at)
+            VALUES (%s, %s, %s, %s, CURRENT_TIMESTAMP)
+            RETURNING save_id
+        """, (save_id, user_id, content_id, content_type))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "saved": True,
+            "save_id": created["save_id"],
+            "content_id": content_id,
+            "content_type": content_type,
+            "message": "Content saved successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error toggling saved content: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_saved_content(user_id: int, filter_type: str = "all", limit: int = 20,
+                      offset: int = 0) -> Dict[str, Any]:
+    """Get the content that a user saved."""
+    conn = content_views_store._get_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        where = "s.user_id = %s"
+        params = [user_id]
+
+        if filter_type and filter_type != "all":
+            where += " AND s.content_type = %s"
+            params.append(filter_type)
+
+        params.extend([limit, offset])
+
+        cursor.execute(f"""
+            SELECT s.save_id, s.content_id, s.content_type, s.collection_id, s.created_at
+            FROM {DB_SCHEMA}.content_saves s
+            WHERE {where}
+            ORDER BY s.created_at DESC
+            LIMIT %s OFFSET %s
+        """, tuple(params))
+        items = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+            SELECT COUNT(*) AS total FROM {DB_SCHEMA}.content_saves s
+            WHERE {where}
+        """, tuple(params[:-2]))
+        total = cursor.fetchone()["total"]
+
+        return {
+            "success": True,
+            "saved_content": items,
+            "content": items,
+            "total": total,
+            "filter_type": filter_type,
+        }
+    except Exception as error:
+        logger.error(f"Error getting saved content: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def toggle_content_like(user_id: int, content_id: str,
+                         content_type: str = "course",
+                         status: str = "") -> Dict[str, Any]:
+    """
+    Like or dislike a piece of content.
+
+    A vote is a single row per user and content, so liking twice does not
+    count twice.
+    """
+    if not content_id or not str(content_id).strip():
+        return {"success": False, "error": "content_id is required"}
+
+    vote_type = -1 if status in ("dislike", "downvote", "-1") else 1
+
+    conn = content_views_store._get_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT upvote_id, vote_type FROM {DB_SCHEMA}.content_upvotes
+            WHERE user_id = %s AND content_id = %s AND content_type = %s
+        """, (user_id, content_id, content_type))
+        existing = cursor.fetchone()
+
+        if existing:
+            if int(existing["vote_type"]) == vote_type:
+                cursor.execute(f"""
+                    DELETE FROM {DB_SCHEMA}.content_upvotes WHERE upvote_id = %s
+                """, (existing["upvote_id"],))
+                conn.commit()
+                return {
+                    "success": True,
+                    "liked": False,
+                    "vote_type": vote_type,
+                    "content_id": content_id,
+                    "content_type": content_type,
+                    "message": "Reaction removed",
+                }
+
+            cursor.execute(f"""
+                UPDATE {DB_SCHEMA}.content_upvotes
+                SET vote_type = %s, created_at = CURRENT_TIMESTAMP
+                WHERE upvote_id = %s
+            """, (vote_type, existing["upvote_id"]))
+            conn.commit()
+            return {
+                "success": True,
+                "liked": vote_type == 1,
+                "vote_type": vote_type,
+                "content_id": content_id,
+                "content_type": content_type,
+                "message": "Reaction updated",
+            }
+
+        upvote_id = _new_id("upvote")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.content_upvotes
+            (upvote_id, user_id, content_id, content_type, vote_type, created_at)
+            VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+            RETURNING upvote_id
+        """, (upvote_id, user_id, content_id, content_type, vote_type))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "liked": vote_type == 1,
+            "vote_type": vote_type,
+            "upvote_id": created["upvote_id"],
+            "content_id": content_id,
+            "content_type": content_type,
+            "message": "Reaction recorded",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error toggling content like: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def record_content_share(user_id: int, content_id: str,
+                         content_type: str = "course",
+                         platform: str = "link") -> Dict[str, Any]:
+    """Record that a user shared a piece of content."""
+    if not content_id or not str(content_id).strip():
+        return {"success": False, "error": "content_id is required"}
+
+    conn = content_views_store._get_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        share_id = _new_id("share")
+        cursor.execute(f"""
+            INSERT INTO {DB_SCHEMA}.content_shares
+            (share_id, user_id, content_id, content_type, platform, created_at)
+            VALUES (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP)
+            RETURNING share_id, created_at
+        """, (share_id, user_id, content_id, content_type, platform or "link"))
+        created = cursor.fetchone()
+
+        conn.commit()
+
+        return {
+            "success": True,
+            "share_id": created["share_id"],
+            "content_id": content_id,
+            "content_type": content_type,
+            "platform": platform,
+            "created_at": created["created_at"],
+            "message": "Content share recorded successfully",
+        }
+    except Exception as error:
+        conn.rollback()
+        logger.error(f"Error recording content share: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
