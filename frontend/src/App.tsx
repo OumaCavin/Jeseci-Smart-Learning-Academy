@@ -485,7 +485,7 @@ const AppContent: React.FC = () => {
       // Build context from user progress for personalized AI responses
       const context = userProgress ? 
         `User: ${user.first_name} ${user.last_name || ''}. ` +
-        `Progress: ${userProgress.progress?.concepts_completed || 0} concepts completed, ` +
+        `Progress: ${userProgress.progress?.courses_completed || 0} courses completed, ` +
         `${userProgress.progress?.lessons_completed || 0} lessons completed, ` +
         `${userProgress.progress?.current_streak || 0} day streak. ` +
         `Skill level: ${userProgress.skill_level || 'intermediate'}.` : 
@@ -626,7 +626,10 @@ const AppContent: React.FC = () => {
       ],
       difficulty: 'beginner',
       estimated_time: 10,
-      completed: false
+      completed: false,
+      passing_score: 70,
+      max_attempts: 3,
+      attempts_count: 0
     },
     {
       id: 'jac_osp_quiz',
@@ -650,7 +653,10 @@ const AppContent: React.FC = () => {
       ],
       difficulty: 'intermediate',
       estimated_time: 15,
-      completed: false
+      completed: false,
+      passing_score: 70,
+      max_attempts: 3,
+      attempts_count: 0
     }
   ];
 
@@ -1354,9 +1360,13 @@ const AppContent: React.FC = () => {
                   <h3>{quiz.title}</h3>
                   <p>{quiz.description}</p>
                   <div className="quiz-meta">
-                    <span>{quiz.questions.length} questions</span>
-                    <span>{quiz.difficulty}</span>
-                    <span>{quiz.estimated_time} mins</span>
+                    {quiz.questions?.length ? (
+                      <span>{quiz.questions.length} questions</span>
+                    ) : (
+                      <span>Pass at {quiz.passing_score}%</span>
+                    )}
+                    {quiz.difficulty && <span>{quiz.difficulty}</span>}
+                    {quiz.estimated_time && <span>{quiz.estimated_time} mins</span>}
                   </div>
                   <button onClick={() => startQuiz(quiz.id)}>
                     {quiz.completed ? 'Retake Quiz' : 'Start Quiz'}
