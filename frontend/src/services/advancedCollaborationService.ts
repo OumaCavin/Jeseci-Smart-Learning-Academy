@@ -427,7 +427,7 @@ class AdvancedCollaborationService {
   async getUserReputation(): Promise<ApiResponse<UserReputation>> {
     try {
       const response = await apiService.post('/walker/user_reputation', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching user reputation:', error);
       return { success: false, error: 'Failed to fetch reputation' };
@@ -440,7 +440,7 @@ class AdvancedCollaborationService {
   async getReputationLeaderboard(limit: number = 10): Promise<ApiResponse<UserReputation[]>> {
     try {
       const response = await apiService.post('/walker/reputation_leaderboard', { limit });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching leaderboard:', error);
       return { success: false, error: 'Failed to fetch leaderboard' };
@@ -461,7 +461,7 @@ class AdvancedCollaborationService {
         content_type: contentType,
         vote_type: voteType
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error upvoting content:', error);
       return { success: false, error: 'Failed to submit vote' };
@@ -492,7 +492,7 @@ class AdvancedCollaborationService {
         target_topic: options?.targetTopic || '',
         is_public: options?.isPublic ?? true
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error creating study group:', error);
       return { success: false, error: 'Failed to create study group' };
@@ -515,7 +515,7 @@ class AdvancedCollaborationService {
         limit: options?.limit || 20,
         offset: options?.offset || 0
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching study groups:', error);
       return { success: false, error: 'Failed to fetch study groups' };
@@ -528,7 +528,7 @@ class AdvancedCollaborationService {
   async joinStudyGroup(groupId: string): Promise<ApiResponse<{ message: string }>> {
     try {
       const response = await apiService.post('/walker/study_group_join', { group_id: groupId });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error joining study group:', error);
       return { success: false, error: 'Failed to join study group' };
@@ -548,7 +548,7 @@ class AdvancedCollaborationService {
         limit: options?.limit || 50,
         offset: options?.offset || 0
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching group notes:', error);
       return { success: false, error: 'Failed to fetch group notes' };
@@ -571,7 +571,7 @@ class AdvancedCollaborationService {
         content,
         tags: tags || []
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error creating group note:', error);
       return { success: false, error: 'Failed to create note' };
@@ -584,7 +584,7 @@ class AdvancedCollaborationService {
   async getGroupGoals(groupId: string): Promise<ApiResponse<StudyGroupGoal[]>> {
     try {
       const response = await apiService.post('/walker/study_group_goals', { group_id: groupId });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching group goals:', error);
       return { success: false, error: 'Failed to fetch group goals' };
@@ -609,7 +609,7 @@ class AdvancedCollaborationService {
         description: options?.description || '',
         target_completion_date: options?.targetCompletionDate || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error creating group goal:', error);
       return { success: false, error: 'Failed to create goal' };
@@ -629,7 +629,7 @@ class AdvancedCollaborationService {
         limit: options?.limit || 50,
         before_id: options?.beforeId || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching group messages:', error);
       return { success: false, error: 'Failed to fetch messages' };
@@ -654,7 +654,7 @@ class AdvancedCollaborationService {
         message_type: options?.messageType || 'text',
         file_url: options?.fileUrl || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error sending group message:', error);
       return { success: false, error: 'Failed to send message' };
@@ -667,7 +667,7 @@ class AdvancedCollaborationService {
   async getGroupMembers(groupId: string): Promise<ApiResponse<StudyGroupMember[]>> {
     try {
       const response = await apiService.post('/walker/study_group_members', { group_id: groupId });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching group members:', error);
       return { success: false, error: 'Failed to fetch members', data: [] };
@@ -686,7 +686,7 @@ class AdvancedCollaborationService {
         group_id: groupId,
         user_id: userId
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error removing group member:', error);
       return { success: false, error: 'Failed to remove member' };
@@ -707,7 +707,7 @@ class AdvancedCollaborationService {
         user_id: userId,
         role
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error updating member role:', error);
       return { success: false, error: 'Failed to update role' };
@@ -720,7 +720,7 @@ class AdvancedCollaborationService {
   async leaveGroup(groupId: string): Promise<ApiResponse<{ message: string }>> {
     try {
       const response = await apiService.post('/walker/study_group_leave', { group_id: groupId });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error leaving study group:', error);
       return { success: false, error: 'Failed to leave group' };
@@ -741,7 +741,7 @@ class AdvancedCollaborationService {
         email,
         message: message || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error inviting to group:', error);
       return { success: false, error: 'Failed to send invitation' };
@@ -754,7 +754,7 @@ class AdvancedCollaborationService {
   async createGroupInviteLink(groupId: string): Promise<ApiResponse<{ invite_link: string }>> {
     try {
       const response = await apiService.post('/walker/study_group_invite_link', { group_id: groupId });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error creating invite link:', error);
       return { success: false, error: 'Failed to create invite link' };
@@ -767,7 +767,7 @@ class AdvancedCollaborationService {
   async getStudyGroupEvents(groupId: string): Promise<ApiResponse<GroupEvent[]>> {
     try {
       const response = await apiService.post('/walker/study_group_events', { group_id: groupId });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching group events:', error);
       return { success: false, error: 'Failed to fetch events', data: [] };
@@ -794,7 +794,7 @@ class AdvancedCollaborationService {
         event_time: options?.eventTime || '',
         duration_minutes: options?.durationMinutes || 60
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error creating group event:', error);
       return { success: false, error: 'Failed to create event' };
@@ -813,7 +813,7 @@ class AdvancedCollaborationService {
         group_id: groupId,
         event_id: eventId
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error joining group event:', error);
       return { success: false, error: 'Failed to join event' };
@@ -832,7 +832,7 @@ class AdvancedCollaborationService {
         group_id: groupId,
         event_id: eventId
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error leaving group event:', error);
       return { success: false, error: 'Failed to leave event' };
@@ -865,7 +865,7 @@ class AdvancedCollaborationService {
         availability_hours: options?.availabilityHours || '',
         max_mentees: options?.maxMentees || 3
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error creating mentor profile:', error);
       return { success: false, error: 'Failed to create mentor profile' };
@@ -884,7 +884,7 @@ class AdvancedCollaborationService {
         search_query: searchQuery || '',
         expertise_area: expertiseArea || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error searching mentors:', error);
       return { success: false, error: 'Failed to search mentors', data: [] };
@@ -911,7 +911,7 @@ class AdvancedCollaborationService {
         preferred_schedule: options?.preferredSchedule || '',
         message: options?.message || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error requesting mentorship:', error);
       return { success: false, error: 'Failed to request mentorship' };
@@ -932,7 +932,7 @@ class AdvancedCollaborationService {
         status,
         response_message: responseMessage || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error responding to mentorship request:', error);
       return { success: false, error: 'Failed to respond to request' };
@@ -957,7 +957,7 @@ class AdvancedCollaborationService {
         duration_minutes: options?.durationMinutes || 60,
         topic: options?.topic || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error scheduling mentorship session:', error);
       return { success: false, error: 'Failed to schedule session' };
@@ -986,7 +986,7 @@ class AdvancedCollaborationService {
         mentee_rating: options?.menteeRating || 0,
         outcome: options?.outcome || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error completing mentorship session:', error);
       return { success: false, error: 'Failed to complete session' };
@@ -999,7 +999,7 @@ class AdvancedCollaborationService {
   async getMentorshipRequests(): Promise<ApiResponse<MentorshipRequest[]>> {
     try {
       const response = await apiService.post('/walker/mentorship_requests_list', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error getting mentorship requests:', error);
       return { success: false, error: 'Failed to get requests', data: [] };
@@ -1014,7 +1014,7 @@ class AdvancedCollaborationService {
       const response = await apiService.post('/walker/mentorship_request_cancel', {
         request_id: requestId
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error cancelling mentorship request:', error);
       return { success: false, error: 'Failed to cancel request' };
@@ -1045,7 +1045,7 @@ class AdvancedCollaborationService {
         additional_info: options?.additionalInfo || '',
         priority: options?.priority || 'normal'
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error reporting content:', error);
       return { success: false, error: 'Failed to report content' };
@@ -1070,7 +1070,7 @@ class AdvancedCollaborationService {
         limit: options?.limit || 20,
         offset: options?.offset || 0
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching moderation queue:', error);
       return { success: false, error: 'Failed to fetch moderation queue' };
@@ -1083,7 +1083,7 @@ class AdvancedCollaborationService {
   async getModerationReports(): Promise<ApiResponse<ModerationReport[]>> {
     try {
       const response = await apiService.post('/walker/moderation_reports_list', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching moderation reports:', error);
       return { success: false, error: 'Failed to fetch reports', data: [] };
@@ -1096,7 +1096,7 @@ class AdvancedCollaborationService {
   async getModerationActions(): Promise<ApiResponse<ModerationAction[]>> {
     try {
       const response = await apiService.post('/walker/moderation_actions_list', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching moderation actions:', error);
       return { success: false, error: 'Failed to fetch actions', data: [] };
@@ -1121,7 +1121,7 @@ class AdvancedCollaborationService {
         reason: action.reason,
         duration: action.duration || null
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error taking moderation action:', error);
       return { success: false, error: 'Failed to take moderation action' };
@@ -1136,7 +1136,7 @@ class AdvancedCollaborationService {
       const response = await apiService.post('/walker/moderation_report_dismiss', {
         report_id: reportId
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error dismissing report:', error);
       return { success: false, error: 'Failed to dismiss report' };
@@ -1149,7 +1149,7 @@ class AdvancedCollaborationService {
   async getModerationStats(): Promise<ApiResponse<ModerationStats>> {
     try {
       const response = await apiService.post('/walker/moderation_stats', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching moderation stats:', error);
       return { success: false, error: 'Failed to fetch moderation stats' };
@@ -1182,7 +1182,7 @@ class AdvancedCollaborationService {
         related_content_type: options?.relatedContentType || '',
         max_reviewers: options?.maxReviewers || 2
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error submitting for peer review:', error);
       return { success: false, error: 'Failed to submit for review' };
@@ -1203,7 +1203,7 @@ class AdvancedCollaborationService {
         reviewer_id: reviewerId,
         deadline: options?.deadline || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error assigning peer reviewer:', error);
       return { success: false, error: 'Failed to assign reviewer' };
@@ -1228,7 +1228,7 @@ class AdvancedCollaborationService {
         improvements,
         comments
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error submitting peer review feedback:', error);
       return { success: false, error: 'Failed to submit feedback' };
@@ -1245,7 +1245,7 @@ class AdvancedCollaborationService {
       const response = await apiService.post('/walker/peer_review_submissions', {
         status: options?.status || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching submissions:', error);
       return { success: false, error: 'Failed to fetch submissions' };
@@ -1262,7 +1262,7 @@ class AdvancedCollaborationService {
       const response = await apiService.post('/walker/peer_review_my_assignments', {
         status: options?.status || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching review assignments:', error);
       return { success: false, error: 'Failed to fetch assignments' };
@@ -1279,7 +1279,7 @@ class AdvancedCollaborationService {
       const response = await apiService.post('/walker/peer_review_get_feedback', {
         submission_id: submissionId
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching submission feedback:', error);
       return { success: false, error: 'Failed to fetch feedback', data: [] };
@@ -1296,7 +1296,7 @@ class AdvancedCollaborationService {
   async getUserActivityStats(): Promise<ApiResponse<UserActivityStats>> {
     try {
       const response = await apiService.post('/walker/admin_user_activity_stats', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching user activity stats:', error);
       return { 
@@ -1326,7 +1326,7 @@ class AdvancedCollaborationService {
         limit: options?.limit || 100,
         date_range: options?.dateRange || 'week'
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching user activity log:', error);
       return { success: false, error: 'Failed to fetch activity log', data: [] };
@@ -1339,7 +1339,7 @@ class AdvancedCollaborationService {
   async getDatabaseStats(): Promise<ApiResponse<DatabaseStats>> {
     try {
       const response = await apiService.post('/walker/admin_database_stats', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching database stats:', error);
       return {
@@ -1362,7 +1362,7 @@ class AdvancedCollaborationService {
   async getTableInfo(): Promise<ApiResponse<TableInfo[]>> {
     try {
       const response = await apiService.post('/walker/admin_table_info', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching table info:', error);
       return { success: false, error: 'Failed to fetch table info', data: [] };
@@ -1375,7 +1375,7 @@ class AdvancedCollaborationService {
   async getTableActivity(): Promise<ApiResponse<TableActivity[]>> {
     try {
       const response = await apiService.post('/walker/admin_table_activity', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching table activity:', error);
       return { success: false, error: 'Failed to fetch table activity', data: [] };
@@ -1388,7 +1388,7 @@ class AdvancedCollaborationService {
   async getCacheStats(): Promise<ApiResponse<CacheStats>> {
     try {
       const response = await apiService.post('/walker/admin_cache_stats', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching cache stats:', error);
       return {
@@ -1416,7 +1416,7 @@ class AdvancedCollaborationService {
         limit: options?.limit || 100,
         region: options?.region || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching cache entries:', error);
       return { success: false, error: 'Failed to fetch cache entries', data: [] };
@@ -1429,7 +1429,7 @@ class AdvancedCollaborationService {
   async getCacheRegions(): Promise<ApiResponse<CacheRegion[]>> {
     try {
       const response = await apiService.post('/walker/admin_cache_regions', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching cache regions:', error);
       return { success: false, error: 'Failed to fetch cache regions', data: [] };
@@ -1444,7 +1444,7 @@ class AdvancedCollaborationService {
       const response = await apiService.post('/walker/admin_clear_content_cache', {
         region: region || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error clearing cache:', error);
       return { success: false, error: 'Failed to clear cache' };
@@ -1503,7 +1503,7 @@ class AdvancedCollaborationService {
         group_id: groupId,
         goal_id: goalId
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error completing group goal:', error);
       return { success: false, error: 'Failed to complete goal' };
@@ -1530,7 +1530,7 @@ class AdvancedCollaborationService {
   async getPeerReviewFeedback(): Promise<ApiResponse<PeerReviewFeedback[]>> {
     try {
       const response = await apiService.post('/walker/peer_review_my_feedback', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching feedback:', error);
       return { success: false, error: 'Failed to fetch feedback', data: [] };
@@ -1550,7 +1550,7 @@ class AdvancedCollaborationService {
   }>> {
     try {
       const response = await apiService.post('/walker/peer_review_stats', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching review stats:', error);
       return {
@@ -1575,7 +1575,7 @@ class AdvancedCollaborationService {
       const response = await apiService.post('/walker/peer_review_assignment_accept', {
         assignment_id: assignmentId
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error accepting assignment:', error);
       return { success: false, error: 'Failed to accept assignment' };
@@ -1590,7 +1590,7 @@ class AdvancedCollaborationService {
       const response = await apiService.post('/walker/peer_review_assignment_complete', {
         assignment_id: assignmentId
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error completing assignment:', error);
       return { success: false, error: 'Failed to complete assignment' };
@@ -1615,7 +1615,7 @@ class AdvancedCollaborationService {
         content_type: submission.contentType,
         content: submission.content || ''
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error creating peer review submission:', error);
       return { success: false, error: 'Failed to create submission' };
@@ -1631,7 +1631,7 @@ class AdvancedCollaborationService {
   }>> {
     try {
       const response = await apiService.post('/walker/admin_audit_history_stats', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching audit history stats:', error);
       return { 
@@ -1671,7 +1671,7 @@ class AdvancedCollaborationService {
         target_type: params.actionType || '',
         limit: params.limit || 50
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching audit history:', error);
       return { success: false, error: 'Failed to fetch audit history', data: [] };
@@ -1693,7 +1693,7 @@ class AdvancedCollaborationService {
         date_to: params.endDate || '',
         limit: params.limit || 1000
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error exporting audit history to CSV:', error);
       return { success: false, error: 'Failed to export audit history to CSV' };
@@ -1715,7 +1715,7 @@ class AdvancedCollaborationService {
         date_to: params.endDate || '',
         limit: params.limit || 1000
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error exporting audit history to JSON:', error);
       return { success: false, error: 'Failed to export audit history to JSON' };
@@ -1730,7 +1730,7 @@ class AdvancedCollaborationService {
   }>> {
     try {
       const response = await apiService.post('/walker/admin_audit_log_stats', {});
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching audit log stats:', error);
       return {
@@ -1768,7 +1768,7 @@ class AdvancedCollaborationService {
         limit: params.limit || 100,
         offset: ((params.page || 1) - 1) * (params.limit || 100)
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching audit logs:', error);
       return { success: false, error: 'Failed to fetch audit logs', data: [] };
@@ -1792,7 +1792,7 @@ class AdvancedCollaborationService {
       const response = await apiService.get('/admin/recent_activity', {
         params: { limit }
       });
-      return response.data;
+      return response;
     } catch (error) {
       console.error('Error fetching recent admin activity:', error);
       // Fallback: try to get from audit logs

@@ -135,7 +135,7 @@ export const sendConnectionRequest = async (targetUserId: number): Promise<{
     const response = await apiService.post('/walker/connection_create', {
       target_user_id: targetUserId
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error sending connection request:', error);
     return {
@@ -162,7 +162,7 @@ export const respondToConnection = async (
       connection_id: connectionId,
       action: action
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error responding to connection:', error);
     return {
@@ -183,10 +183,10 @@ export const getConnections = async (
   total: number;
 }> => {
   try {
-    const response = await apiService.get('/walker/connections_list', {
-      params: { status }
+    const response = await apiService.post('/walker/connections_list', {
+      status: status || '',
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error getting connections:', error);
     return {
@@ -206,8 +206,8 @@ export const getConnectionRequests = async (): Promise<{
   total: number;
 }> => {
   try {
-    const response = await apiService.get('/walker/connection_requests');
-    return response.data;
+    const response = await apiService.post('/walker/connection_requests', {});
+    return response;
   } catch (error: any) {
     console.error('Error getting connection requests:', error);
     return {
@@ -230,7 +230,7 @@ export const removeConnection = async (connectionId: string): Promise<{
     const response = await apiService.post('/walker/connection_remove', {
       connection_id: connectionId
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error removing connection:', error);
     return {
@@ -252,10 +252,11 @@ export const searchUsers = async (
   total: number;
 }> => {
   try {
-    const response = await apiService.get('/walker/users_search', {
-      params: { query, limit }
+    const response = await apiService.post('/walker/users_search', {
+      query,
+      limit,
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error searching users:', error);
     return {
@@ -279,8 +280,8 @@ export const getForums = async (): Promise<{
   total: number;
 }> => {
   try {
-    const response = await apiService.get('/walker/forums_list');
-    return response.data;
+    const response = await apiService.post('/walker/forums_list', {});
+    return response;
   } catch (error: any) {
     console.error('Error getting forums:', error);
     return {
@@ -311,7 +312,7 @@ export const createThread = async (
       title: title,
       content: content
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error creating thread:', error);
     return {
@@ -330,10 +331,12 @@ export const getThreads = async (
   limit: number = 20
 ): Promise<ThreadListResponse> => {
   try {
-    const response = await apiService.get('/walker/forum_threads', {
-      params: { forum_id: forumId, page, limit }
+    const response = await apiService.post('/walker/forum_threads', {
+      forum_id: forumId,
+      page,
+      limit,
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error getting threads:', error);
     return {
@@ -349,10 +352,10 @@ export const getThreads = async (
  */
 export const getThread = async (threadId: string): Promise<ThreadResponse> => {
   try {
-    const response = await apiService.get('/walker/forum_thread', {
-      params: { thread_id: threadId }
+    const response = await apiService.post('/walker/forum_thread', {
+      thread_id: threadId,
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error getting thread:', error);
     return {
@@ -382,7 +385,7 @@ export const createPost = async (
       content: content,
       parent_post_id: parentPostId || ''
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error creating post:', error);
     return {
@@ -404,7 +407,7 @@ export const likeForumPost = async (postId: string): Promise<{
     const response = await apiService.post('/walker/forum_post_like', {
       post_id: postId
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error liking post:', error);
     return {
@@ -441,7 +444,7 @@ export const addComment = async (
       content: content,
       parent_comment_id: parentCommentId || ''
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error adding comment:', error);
     return {
@@ -466,10 +469,13 @@ export const getContentComments = async (
   error?: string;
 }> => {
   try {
-    const response = await apiService.get('/walker/content_comments', {
-      params: { content_id: contentId, content_type: contentType, page, limit }
+    const response = await apiService.post('/walker/content_comments', {
+      content_id: contentId,
+      content_type: contentType,
+      page,
+      limit,
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error getting comments:', error);
     return {
@@ -492,7 +498,7 @@ export const likeComment = async (commentId: string): Promise<{
     const response = await apiService.post('/walker/content_comment_like', {
       comment_id: commentId
     });
-    return response.data;
+    return response;
   } catch (error: any) {
     console.error('Error liking comment:', error);
     return {
