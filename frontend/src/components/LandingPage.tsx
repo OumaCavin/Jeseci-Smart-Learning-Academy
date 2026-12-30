@@ -7,7 +7,8 @@ import { apiService } from '../api';
 interface PlatformStats {
   total_users: number;
   total_courses: number;
-  total_lessons: number;
+  total_concepts: number;
+  total_learning_paths: number;
   active_learners_today: number;
 }
 
@@ -1235,8 +1236,8 @@ const LandingPage: React.FC<LandingPageProps> = ({ onShowLogin, onShowRegister, 
   // Fallback stats when API fails
   const displayStats = platformStats ? [
     { number: formatNumber(platformStats.total_users), label: "Students Learning" },
-    { number: formatNumber(platformStats.total_lessons) + "+", label: "Learning Concepts" },
-    { number: formatNumber(platformStats.total_courses) + "+", label: "Expert Courses" },
+    { number: formatNumber(platformStats.total_concepts), label: "Learning Concepts" },
+    { number: formatNumber(platformStats.total_courses), label: "Expert Courses" },
     { number: formatNumber(platformStats.active_learners_today), label: "Active Learners Today" }
   ] : [
     { number: "1,000+", label: "Students Learning" },

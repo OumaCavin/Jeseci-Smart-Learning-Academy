@@ -195,6 +195,82 @@ def store_contact_message(contact_data: Dict[str, Any]) -> Dict[str, Any]:
     finally:
         conn.close()
 
+def _count_graph_concepts() -> int:
+    """
+    Count the concepts that are held in the graph.
+
+    The learning concepts live in Neo4j, so the graph is asked for the count.
+    A graph that is unreachable contributes nothing instead of failing the
+    request.
+    """
+    try:
+        rows = neo4j_manager.execute_query(
+            "MATCH (c:Concept) RETURN count(c) AS total"
+        )
+        if rows:
+            row = rows[0]
+            if isinstance(row, dict):
+                return int(row.get("total") or 0)
+            return int(row[0] or 0)
+    except Exception as error:
+        logger.error(f"Error counting the concepts of the graph: {error}")
+    return 0
+
+
+def get_platform_stats() -> Dict[str, Any]:
+    """
+    Report the size of the platform for the public landing page.
+
+    The counts are read from the platform tables so that the page shows the
+    real numbers instead of a placeholder.
+    """
+    conn = None
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT
+                (SELECT COUNT(*) FROM {DB_SCHEMA}.users
+                  WHERE is_deleted = FALSE) AS total_users,
+                (SELECT COUNT(*) FROM {DB_SCHEMA}.users
+                  WHERE is_deleted = FALSE AND is_active = TRUE) AS active_learners_today,
+                (SELECT COUNT(*) FROM {DB_SCHEMA}.concepts
+                  WHERE is_deleted = FALSE) AS total_concepts,
+                (SELECT COUNT(*) FROM {DB_SCHEMA}.courses
+                  WHERE is_deleted = FALSE) AS total_courses,
+                (SELECT COUNT(*) FROM {DB_SCHEMA}.learning_paths
+                  WHERE is_deleted = FALSE) AS total_learning_paths
+        """)
+
+        row = cursor.fetchone() or {}
+
+        conn.commit()
+
+        # The concepts are held in the graph, the relational rows hold the
+        # courses and the learning paths.
+        total_concepts = _count_graph_concepts() or (row.get("total_concepts") or 0)
+
+        return {
+            "success": True,
+            "stats": {
+                "total_users": row.get("total_users") or 0,
+                "active_learners_today": row.get("active_learners_today") or 0,
+                "total_concepts": total_concepts,
+                "total_courses": row.get("total_courses") or 0,
+                "total_learning_paths": row.get("total_learning_paths") or 0,
+            },
+        }
+    except Exception as error:
+        if conn:
+            conn.rollback()
+        logger.error(f"Error retrieving the platform statistics: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        if conn:
+            conn.close()
+
+
 def get_contact_messages(options: Dict[str, Any]) -> Dict[str, Any]:
     """
     Return the contact form messages for the administrators.

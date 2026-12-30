@@ -2706,17 +2706,21 @@ walker testimonial_create {
 # ==============================================================================
 walker platform_stats {
     can platform_stats with entry {
-        # Return platform statistics
-        # In a full implementation, this would query the analytics_store module
+        # The counts are read from the database so that the landing page
+        # reports the real size of the platform.
+        result = db_module.get_platform_stats();
+
+        if result.get("success") {
+            report {
+                "success": True,
+                "stats": result.get("stats", {})
+            } ;
+            return;
+        }
+
         report {
-            "success": True,
-            "stats": {
-                "total_users": 0,
-                "total_concepts": 12,
-                "total_learning_paths": 3,
-                "courses_completed": 0,
-                "active_learners_today": 0
-            }
+            "success": False,
+            "error": result.get("error", "The platform overview is unavailable")
         } ;
     }
 }
