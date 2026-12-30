@@ -1466,6 +1466,97 @@ class ForumPost(Base):
         return f"<ForumPost(post_id='{self.post_id}', thread_id='{self.thread_id}')>"
 
 
+
+class ContentSave(Base):
+    """Content that a user saved for later"""
+    __tablename__ = "content_saves"
+    __table_args__ = {"schema": "jeseci_academy", "extend_existing": True}
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    save_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("jeseci_academy.users.id", ondelete="CASCADE"), nullable=False)
+    content_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    collection_id: Mapped[str] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("idx_cs_user", "user_id"),
+        Index("idx_cs_content", "content_id", "content_type"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<ContentSave(save_id='{self.save_id}', content_id='{self.content_id}')>"
+
+
+class ContentShare(Base):
+    """A share of a piece of content by a user"""
+    __tablename__ = "content_shares"
+    __table_args__ = {"schema": "jeseci_academy", "extend_existing": True}
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    share_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("jeseci_academy.users.id", ondelete="CASCADE"), nullable=False)
+    content_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    platform: Mapped[str] = mapped_column(String(50), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("idx_csh_user", "user_id"),
+        Index("idx_csh_content", "content_id", "content_type"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<ContentShare(share_id='{self.share_id}', content_id='{self.content_id}')>"
+
+class StudyGroupEvent(Base):
+    """Events scheduled for a study group"""
+    __tablename__ = "study_group_events"
+    __table_args__ = {"schema": "jeseci_academy", "extend_existing": True}
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    group_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    event_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, default=60)
+    created_by: Mapped[int] = mapped_column(Integer, nullable=False)
+    is_cancelled: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("idx_sge_group", "group_id"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<StudyGroupEvent(event_id='{self.event_id}', group_id='{self.group_id}')>"
+
+
+class DirectMessage(Base):
+    """Direct messages exchanged between two users"""
+    __tablename__ = "direct_messages"
+    __table_args__ = {"schema": "jeseci_academy", "extend_existing": True}
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    message_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    sender_id: Mapped[int] = mapped_column(Integer, ForeignKey("jeseci_academy.users.id", ondelete="CASCADE"), nullable=False)
+    recipient_id: Mapped[int] = mapped_column(Integer, ForeignKey("jeseci_academy.users.id", ondelete="CASCADE"), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False)
+    read_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("idx_dm_sender", "sender_id"),
+        Index("idx_dm_recipient", "recipient_id"),
+    )
+
+    def __repr__(self) -> str:
+        return f"<DirectMessage(message_id='{self.message_id}')>"
+
+
 class ContentComment(Base):
     """Comments on lessons, courses, concepts, and learning paths"""
     __tablename__ = "content_comments"
@@ -1726,6 +1817,49 @@ class StudyGroupGoal(Base):
 
     def __repr__(self) -> str:
         return f"<StudyGroupGoal(goal_id='{self.goal_id}', group_id='{self.group_id}', title='{self.title}')>"
+
+
+class StudyGroupEventAttendee(Base):
+    """Attendees registered for the study group events"""
+    __tablename__ = "study_group_event_attendees"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    group_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("jeseci_academy.users.id", ondelete="CASCADE"), nullable=False)
+    joined_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("event_id", "user_id", name="uq_study_group_event_attendee"),
+        Index("idx_sgea_event_id", "event_id"),
+        Index("idx_sgea_group_id", "group_id"),
+        {"schema": "jeseci_academy", "extend_existing": True},
+    )
+
+    def __repr__(self) -> str:
+        return f"<StudyGroupEventAttendee(event_id='{self.event_id}', user_id={self.user_id})>"
+
+
+class StudyGroupInvite(Base):
+    """Shareable invitation links for the study groups"""
+    __tablename__ = "study_group_invites"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    invite_id: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    group_id: Mapped[str] = mapped_column(String(64), ForeignKey("jeseci_academy.study_groups.group_id", ondelete="CASCADE"), nullable=False)
+    created_by: Mapped[int] = mapped_column(Integer, ForeignKey("jeseci_academy.users.id", ondelete="CASCADE"), nullable=False)
+    invite_token: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    __table_args__ = (
+        Index("idx_sgi_group_id", "group_id"),
+        Index("idx_sgi_invite_token", "invite_token"),
+        {"schema": "jeseci_academy", "extend_existing": True},
+    )
+
+    def __repr__(self) -> str:
+        return f"<StudyGroupInvite(invite_id='{self.invite_id}', group_id='{self.group_id}')>"
 
 
 # =============================================================================
@@ -2561,4 +2695,10 @@ __all__ = [
     "ContactMessage", "ChatExport",
     # Sync Engine
     "SyncEventLog", "SyncStatus", "SyncConflict", "ReconciliationRun",
+    # Direct Messages
+    "DirectMessage",
+    # Study Groups
+    "StudyGroupEvent",
+    # Saved and Shared Content
+    "ContentSave", "ContentShare",
 ]

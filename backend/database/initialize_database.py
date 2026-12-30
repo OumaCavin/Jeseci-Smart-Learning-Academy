@@ -1697,6 +1697,48 @@ def create_collaboration_tables(cursor):
         )
     """)
     
+    # Study group event attendees table
+    cursor.execute(f"""
+        CREATE TABLE IF NOT EXISTS {DB_SCHEMA}.study_group_event_attendees (
+            id SERIAL PRIMARY KEY,
+            event_id VARCHAR(64) NOT NULL,
+            group_id VARCHAR(64) NOT NULL,
+            user_id INTEGER NOT NULL REFERENCES {DB_SCHEMA}.users(id) ON DELETE CASCADE,
+            joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(event_id, user_id)
+        )
+    """)
+    
+    # Study group invites table
+    cursor.execute(f"""
+        CREATE TABLE IF NOT EXISTS {DB_SCHEMA}.study_group_invites (
+            id SERIAL PRIMARY KEY,
+            invite_id VARCHAR(64) UNIQUE NOT NULL,
+            group_id VARCHAR(64) NOT NULL REFERENCES {DB_SCHEMA}.study_groups(group_id) ON DELETE CASCADE,
+            created_by INTEGER NOT NULL REFERENCES {DB_SCHEMA}.users(id) ON DELETE CASCADE,
+            invite_token VARCHAR(128) UNIQUE NOT NULL,
+            expires_at TIMESTAMP,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    
+    # The events are looked up by their identifier, so it has to be unique.
+    # The table is created by the schema alignment, so it may not exist yet.
+    cursor.execute(f"""
+        DO $$
+        BEGIN
+            IF to_regclass('{DB_SCHEMA}.study_group_events') IS NOT NULL
+               AND NOT EXISTS (
+                   SELECT 1 FROM pg_constraint
+                   WHERE conname = 'uq_study_group_events_event_id'
+                     AND conrelid = to_regclass('{DB_SCHEMA}.study_group_events')
+               ) THEN
+                ALTER TABLE {DB_SCHEMA}.study_group_events
+                    ADD CONSTRAINT uq_study_group_events_event_id UNIQUE (event_id);
+            END IF;
+        END $$
+    """)
+    
     # ==============================================================================
     # MENTORSHIP SYSTEM TABLES
     # ==============================================================================
@@ -2000,6 +2042,16 @@ def create_collaboration_tables(cursor):
         ON {DB_SCHEMA}.study_group_messages(group_id, created_at DESC)
     """)
     
+    cursor.execute(f"""
+        CREATE INDEX IF NOT EXISTS idx_{DB_SCHEMA}_study_group_event_attendees_event 
+        ON {DB_SCHEMA}.study_group_event_attendees(event_id)
+    """)
+    
+    cursor.execute(f"""
+        CREATE INDEX IF NOT EXISTS idx_{DB_SCHEMA}_study_group_invites_group 
+        ON {DB_SCHEMA}.study_group_invites(group_id, created_at DESC)
+    """)
+    
     # Mentorship indexes
     cursor.execute(f"""
         CREATE INDEX IF NOT EXISTS idx_{DB_SCHEMA}_mentorship_profiles_available 
@@ -2072,7 +2124,7 @@ def create_collaboration_tables(cursor):
     
     logger.info("✓ Collaboration tables created: user_connections, forums, forum_threads, forum_posts, content_comments")
     logger.info("✓ Reputation system tables created: user_reputation, reputation_events, content_upvotes")
-    logger.info("✓ Study groups tables created: study_groups, study_group_members, study_group_notes, study_group_goals, study_group_discussions, study_group_messages")
+    logger.info("✓ Study groups tables created: study_groups, study_group_members, study_group_notes, study_group_goals, study_group_discussions, study_group_messages, study_group_event_attendees, study_group_invites")
     logger.info("✓ Mentorship tables created: mentorship_profiles, mentorship_requests, mentorship_sessions")
     logger.info("✓ Moderation tables created: content_reports, moderation_actions, moderation_queue")
     logger.info("✓ Peer review tables created: peer_review_submissions, peer_review_assignments, peer_review_feedback")
@@ -2514,6 +2566,50 @@ def initialize_database():
         create_collaboration_tables(cursor)
         create_code_snippets_tables(cursor)
         create_indexes(cursor)
+
+        # The content type of a comment is limited by a check constraint.
+        # The community comments are attached to forum posts, so the allowed
+        # values have to cover them.
+        try:
+            cursor.execute(f"""
+                ALTER TABLE {DB_SCHEMA}.content_comments
+                DROP CONSTRAINT IF EXISTS content_comments_content_type_check
+            """)
+            cursor.execute(f"""
+                ALTER TABLE {DB_SCHEMA}.content_comments
+                ADD CONSTRAINT content_comments_content_type_check
+                CHECK (content_type IN (
+                    'lesson', 'course', 'concept', 'learning_path',
+                    'forum_post', 'forum_thread'
+                ))
+            """)
+            logger.info("Content comment content types extended")
+        except Exception as constraint_error:
+            logger.warning(
+                f"Content comment constraint not extended: {constraint_error}"
+            )
+
+        # The same applies to the reactions. The content that is liked is not
+        # limited to the forum.
+        try:
+            cursor.execute(f"""
+                ALTER TABLE {DB_SCHEMA}.content_upvotes
+                DROP CONSTRAINT IF EXISTS content_upvotes_content_type_check
+            """)
+            cursor.execute(f"""
+                ALTER TABLE {DB_SCHEMA}.content_upvotes
+                ADD CONSTRAINT content_upvotes_content_type_check
+                CHECK (content_type IN (
+                    'forum_post', 'forum_thread', 'content_comment',
+                    'peer_review_feedback', 'course', 'concept', 'lesson',
+                    'learning_path'
+                ))
+            """)
+            logger.info("Content reaction content types extended")
+        except Exception as constraint_error:
+            logger.warning(
+                f"Content reaction constraint not extended: {constraint_error}"
+            )
 
         # Align the schema with the SQLAlchemy models. The models declare a
         # richer schema than the bootstrap statements above, and reading a
