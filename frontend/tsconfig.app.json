@@ -38,5 +38,14 @@
   },
   "include": [
     "src"
+  ],
+  "exclude": [
+    // Unwired barrel of the component library. It is not imported anywhere and
+    // it re-exports the legacy admin feature folder below.
+    "src/components/index.ts",
+    // Legacy copy of the admin user management page. It is not wired into the
+    // application and expects a user administration context that this
+    // repository does not provide. The live page is src/admin/pages.
+    "src/components/features/admin/**"
   ]
 }

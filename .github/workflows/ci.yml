@@ -163,7 +163,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run the TypeScript type check
-        run: pnpm exec tsc --noEmit
+        run: pnpm exec tsc -p tsconfig.app.json --noEmit
 
       - name: Build the production bundle
         run: pnpm exec vite build
