@@ -9,6 +9,8 @@ import json
 
 # Import database connection
 from database import get_db_connection
+from logger_config import logger
+from psycopg2 import extras
 
 # Database schema configuration
 DB_SCHEMA = os.getenv("DB_SCHEMA", "jeseci_academy")
@@ -164,22 +166,29 @@ def get_notifications(
             # Build query
             base_query = f"""
                 SELECT id, user_id, type, title, message, link,
-                       is_read, is_archived, metadata, created_at
+                       is_read, is_archived, meta_data, created_at
                 FROM {DB_SCHEMA}.notifications
                 WHERE user_id = %s AND is_archived = FALSE
             """
+            count_query = f"""
+                SELECT COUNT(*) FROM {DB_SCHEMA}.notifications
+                WHERE user_id = %s AND is_archived = FALSE
+            """
             params = [user_id]
+            count_params = [user_id]
 
             if filter_type:
                 base_query += " AND type = %s"
                 params.append(filter_type)
+                count_query += " AND type = %s"
+                count_params.append(filter_type)
 
             if unread_only:
                 base_query += " AND is_read = FALSE"
+                count_query += " AND is_read = FALSE"
 
             # Get total count
-            count_query = "SELECT COUNT(*) " + base_query.replace("SELECT id, user_id, type, title, message, link, is_read, is_archived, metadata, created_at", "")
-            cur.execute(count_query, params)
+            cur.execute(count_query, count_params)
             total_count = cur.fetchone()[0]
 
             # Get unread count
@@ -291,13 +300,22 @@ def mark_as_read(user_id: str, notification_ids: List[str]) -> Dict[str, Any]:
     try:
         with conn.cursor() as cur:
             # Convert UUIDs to strings and ensure proper format
-            id_list = [str(uuid.UUID(nid)) for nid in notification_ids]
+            id_list = []
+            for nid in notification_ids:
+                try:
+                    id_list.append(str(uuid.UUID(str(nid))))
+                except (ValueError, AttributeError, TypeError):
+                    return {
+                        'success': False,
+                        'error': f"Invalid notification id: {nid}",
+                        'updated_count': 0
+                    }
 
             cur.execute(
                 f"""
                 UPDATE {DB_SCHEMA}.notifications
                 SET is_read = TRUE
-                WHERE user_id = %s AND id = ANY(%s) AND is_read = FALSE
+                WHERE user_id = %s AND id = ANY(%s::uuid[]) AND is_read = FALSE
                 """,
                 (user_id, id_list)
             )
@@ -473,76 +491,85 @@ def update_notification_preferences(
     user_id: str,
     email_enabled: Optional[bool] = None,
     push_enabled: Optional[bool] = None,
-    types_config: Optional[Dict[str, bool]] = None
+    types_config: Optional[Dict[str, bool]] = None,
+    preferences: Optional[Dict[str, bool]] = None
 ) -> Dict[str, Any]:
     """
-    Update notification preferences for a user
+    Update notification preferences for a user.
+
+    The preferences are given either as the individual switches or as the map
+    the user interface sends, which names the switches it shows. Only the
+    values that are given are changed.
 
     Args:
-        user_id: The user's UUID
+        user_id: The user's identifier
         email_enabled: Whether to enable email notifications
         push_enabled: Whether to enable push notifications
-        types_config: Dict mapping notification types to enabled status
+        types_config: Map of notification type to enabled status
+        preferences: The switches of the user interface
 
     Returns:
-        dict with updated preferences
+        dict with the stored preferences
     """
+    if preferences:
+        if email_enabled is None:
+            email_enabled = preferences.get("email_notifications")
+        if push_enabled is None:
+            push_enabled = preferences.get("push_notifications")
+        if types_config is None:
+            types_config = {
+                "ACHIEVEMENT": bool(preferences.get("achievement_alerts", True)),
+                "COURSE_MILESTONE": bool(preferences.get("course_updates", True)),
+                "CONTENT_UPDATE": bool(preferences.get("course_updates", True)),
+                "COMMUNITY_REPLY": bool(preferences.get("community_mentions", True)),
+                "STREAK_REMINDER": bool(preferences.get("weekly_digest", False)),
+                "AI_RESPONSE": True,
+                "SYSTEM_ANNOUNCEMENT": bool(preferences.get("marketing_emails", False)),
+            }
+
+    default_types = json.dumps(DEFAULT_PREFERENCES["types_config"])
+
     conn = get_db_connection()
     try:
         with conn.cursor() as cur:
-            # Build dynamic update query
-            update_fields = []
-            params = []
-
-            if email_enabled is not None:
-                update_fields.append("email_enabled = %s")
-                params.append(email_enabled)
-
-            if push_enabled is not None:
-                update_fields.append("push_enabled = %s")
-                params.append(push_enabled)
-
-            if types_config is not None:
-                update_fields.append("types_config = %s")
-                params.append(json.dumps(types_config))
-
-            if not update_fields:
-                return {
-                    'success': True,
-                    'message': 'No changes to update',
-                    'preferences': get_notification_preferences(user_id).get('preferences', {})
-                }
-
-            params.append(user_id)
-
-            # Upsert (update if exists, insert if not)
+            # The values are bound as parameters. A value that is not given
+            # stays as it is in the stored row.
             cur.execute(
                 f"""
-                INSERT INTO {DB_SCHEMA}.notification_preferences (
-                    user_id, email_enabled, push_enabled, types_config
-                ) VALUES (
+                INSERT INTO {DB_SCHEMA}.notification_preferences
+                    (user_id, email_enabled, push_enabled, types_config, created_at, updated_at)
+                VALUES (
                     %s,
-                    COALESCE({email_enabled}, TRUE),
-                    COALESCE({push_enabled}, TRUE),
-                    COALESCE({json.dumps(types_config) if types_config else "'{}'"},
-                             '{{"ACHIEVEMENT": true, "COURSE_MILESTONE": true, "CONTENT_UPDATE": true, "COMMUNITY_REPLY": true, "STREAK_REMINDER": true, "AI_RESPONSE": true, "SYSTEM_ANNOUNCEMENT": true}}'::jsonb)
+                    COALESCE(%s::boolean, TRUE),
+                    COALESCE(%s::boolean, TRUE),
+                    COALESCE(%s::jsonb, '{default_types}'::jsonb),
+                    CURRENT_TIMESTAMP,
+                    CURRENT_TIMESTAMP
                 )
                 ON CONFLICT (user_id) DO UPDATE SET
-                    email_enabled = COALESCE({email_enabled}, {DB_SCHEMA}.notification_preferences.email_enabled),
-                    push_enabled = COALESCE({push_enabled}, {DB_SCHEMA}.notification_preferences.push_enabled),
-                    types_config = COALESCE({json.dumps(types_config) if types_config else "{DB_SCHEMA}.notification_preferences.types_config"},
-                                           {DB_SCHEMA}.notification_preferences.types_config)
+                    email_enabled = COALESCE(%s::boolean, {DB_SCHEMA}.notification_preferences.email_enabled),
+                    push_enabled = COALESCE(%s::boolean, {DB_SCHEMA}.notification_preferences.push_enabled),
+                    types_config = COALESCE(%s::jsonb, {DB_SCHEMA}.notification_preferences.types_config),
+                    updated_at = CURRENT_TIMESTAMP
                 RETURNING user_id, email_enabled, push_enabled, types_config, created_at, updated_at
                 """,
-                params
+                (
+                    user_id,
+                    email_enabled,
+                    push_enabled,
+                    json.dumps(types_config) if types_config is not None else None,
+                    email_enabled,
+                    push_enabled,
+                    json.dumps(types_config) if types_config is not None else None,
+                )
             )
 
             row = cur.fetchone()
             conn.commit()
 
-            types_config = row[2]
-            if isinstance(types_config, str):
-                types_config = json.loads(types_config)
+            stored_types = row[3]
+            if isinstance(stored_types, str):
+                stored_types = json.loads(stored_types)
 
             return {
                 'success': True,
@@ -551,9 +578,9 @@ def update_notification_preferences(
                     'user_id': str(row[0]),
                     'email_enabled': row[1],
                     'push_enabled': row[2],
-                    'types_config': types_config,
-                    'created_at': row[3].isoformat() if row[3] else None,
-                    'updated_at': row[4].isoformat() if row[4] else None
+                    'types_config': stored_types,
+                    'created_at': row[4].isoformat() if row[4] else None,
+                    'updated_at': row[5].isoformat() if row[5] else None
                 }
             }
 
@@ -631,3 +658,81 @@ def create_course_milestone_notification(
             'progress_percent': progress_percent
         }
     )
+
+
+# ==============================================================================
+# NOTIFICATION DETAILS AND SETTINGS
+# ==============================================================================
+
+
+def get_notification_details(user_id: str, notification_id: str) -> Dict[str, Any]:
+    """Get a single notification of a user."""
+    if not notification_id or not str(notification_id).strip():
+        return {"success": False, "error": "notification_id is required"}
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT id, user_id, type, title, message, link, is_read, is_archived,
+                   meta_data, created_at, updated_at
+            FROM {DB_SCHEMA}.notifications
+            WHERE id::text = %s AND user_id = %s
+        """, (notification_id, user_id))
+        row = cursor.fetchone()
+
+        if row is None:
+            return {"success": False, "error": "Notification not found"}
+
+        notification = dict(row)
+        notification["notification_id"] = notification["id"]
+
+        return {
+            "success": True,
+            "notification": notification,
+        }
+    except Exception as error:
+        logger.error(f"Error getting notification details: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
+
+
+def get_notification_settings(user_id: str) -> Dict[str, Any]:
+    """Get the notification preferences of a user."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor(cursor_factory=extras.RealDictCursor)
+
+        cursor.execute(f"""
+            SELECT user_id, email_enabled, push_enabled, types_config,
+                   created_at, updated_at
+            FROM {DB_SCHEMA}.notification_preferences
+            WHERE user_id = %s
+        """, (user_id,))
+        row = cursor.fetchone()
+
+        if row is None:
+            settings = {
+                "user_id": user_id,
+                "email_enabled": True,
+                "push_enabled": True,
+                "types_config": {},
+                "created_at": None,
+                "updated_at": None,
+            }
+        else:
+            settings = dict(row)
+            settings["types_config"] = settings.get("types_config") or {}
+
+        return {
+            "success": True,
+            "settings": settings,
+            "preferences": settings,
+        }
+    except Exception as error:
+        logger.error(f"Error getting notification settings: {error}")
+        return {"success": False, "error": str(error)}
+    finally:
+        conn.close()
