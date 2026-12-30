@@ -198,7 +198,7 @@ const CommunityDashboard: React.FC<CommunityDashboardProps> = ({ onNavigateToThr
   const renderHeaderContent = () => {
     const headers: Record<TabType, { title: string; subtitle: string; icon: React.ReactNode }> = {
       forums: {
-        title: 'Discussion MessageSquares',
+        title: 'Discussion Forums',
         subtitle: 'Engage in meaningful discussions with the community',
         icon: <MessageSquare className="w-6 h-6 text-white" />
       },
@@ -291,7 +291,7 @@ const CommunityDashboard: React.FC<CommunityDashboardProps> = ({ onNavigateToThr
             </div>
             <div>
               <p className="text-2xl font-bold text-gray-900">{forums.length}</p>
-              <p className="text-sm text-gray-500">Active MessageSquares</p>
+              <p className="text-sm text-gray-500">Active Forums</p>
             </div>
           </div>
         </div>
@@ -332,7 +332,7 @@ const CommunityDashboard: React.FC<CommunityDashboardProps> = ({ onNavigateToThr
 
   // Tabs configuration
   const tabs: { id: TabType; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'forums', label: 'MessageSquares', icon: <MessageSquare className="w-4 h-4 inline-block mr-2" /> },
+    { id: 'forums', label: 'Forums', icon: <MessageSquare className="w-4 h-4 inline-block mr-2" /> },
     { id: 'connections', label: 'Connections', icon: <Users className="w-4 h-4 inline-block mr-2" /> },
     { 
       id: 'requests', 

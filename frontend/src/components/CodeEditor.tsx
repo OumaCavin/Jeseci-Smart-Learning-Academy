@@ -382,7 +382,8 @@ const CodeEditor: React.FC = () => {
         return;
       }
       
-      setValidationErrors(result.errors || []);
+      const errors = result.errors || [];
+      setValidationErrors(errors);
       setIsValidCode(result.valid);
       
       // Update Monaco markers for errors
@@ -390,7 +391,7 @@ const CodeEditor: React.FC = () => {
         const model = editorRef.current.getModel();
         if (model) {
           const severityMap = getSeverityMap(monacoRef.current);
-          const markers = result.errors.map(error => ({
+          const markers = errors.map(error => ({
             severity: severityMap[error.severity as keyof typeof severityMap] || monacoRef.current!.MarkerSeverity.Error,
             startLineNumber: error.line,
             startColumn: error.column,
@@ -404,7 +405,7 @@ const CodeEditor: React.FC = () => {
         }
       }
       
-      if (!result.valid && result.errors.length > 0) {
+      if (!result.valid && errors.length > 0) {
         // Show first error in output
         const firstError = result.errors[0];
         setOutput(`❌ Syntax Error at line ${firstError.line}, column ${firstError.column}:\n${firstError.message}`);

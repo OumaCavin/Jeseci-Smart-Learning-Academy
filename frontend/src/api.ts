@@ -382,6 +382,45 @@ export interface JaclangValidationResponse {
   message: string;
 }
 
+/**
+ * Turn the report of the compile_code walker into the validation result the
+ * editor works with.
+ *
+ * The walker reports the compiler diagnostics as one text block, so each
+ * diagnostic is read from the "file:line:column message" header that opens
+ * it. A report without diagnostics means the code compiled.
+ */
+function normalizeCompileResponse(response: any): JaclangValidationResponse {
+  const succeeded = response?.success === true;
+  const diagnostics = response?.error || '';
+
+  if (succeeded && !diagnostics) {
+    return { valid: true, errors: [], message: 'Code is valid' };
+  }
+
+  const errors: JaclangValidationError[] = [];
+
+  for (const line of String(diagnostics).split('\n')) {
+    const match = line.match(/^.*?:(\d+):(\d+)\s+(.*)$/);
+    if (!match) {
+      continue;
+    }
+    errors.push({
+      line: parseInt(match[1], 10) || 1,
+      column: parseInt(match[2], 10) || 1,
+      message: match[3],
+      severity: 'Error',
+      raw: line,
+    });
+  }
+
+  return {
+    valid: succeeded && errors.length === 0,
+    errors,
+    message: succeeded ? 'Code is valid' : (errors[0]?.message || 'Code has validation errors'),
+  };
+}
+
 export interface JaclangFormatResponse {
   formatted_code: string;
   changed: boolean;
@@ -914,12 +953,14 @@ class ApiService {
    */
   async validateJacCode(sourceCode: string): Promise<JaclangValidationResponse> {
     // Use compile_code walker to validate Jaclang code
-    return this.makeRequest('/walker/compile_code', {
+    const response = await this.makeRequest('/walker/compile_code', {
       method: 'POST',
       body: JSON.stringify({
         code: sourceCode
       }),
     });
+
+    return normalizeCompileResponse(response);
   }
 
   /**
